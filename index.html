@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-11-20c">
+<meta name="app-build" content="2026-11-30a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -7448,9 +7448,17 @@ function invDocsForList() {
       itemQty: items.reduce((t, it) => t + (Number(it.qty) || 0), 0), createdAt: x.createdAt || 0, items, hasPdf: !!x.hasPdf, subtotal: x.subtotal || 0, tax: x.tax || 0 };
   });
 }
+// 要望：「型番で検索したとき、開いた納品書・請求書の中で検索した型番の行だけ薄く色を付けて、探す手間を省きたい」
+// 型番検索欄の文字（一覧の絞り込みと同じ比べ方）に一致する行かどうか
+function whDelivItemHit(model, jan) {
+  const q = (typeof _whDelivHistoryFilter !== 'undefined' && _whDelivHistoryFilter.q) || '';
+  const qn = normalizeModelStr(q); if (!qn) return false;
+  return normalizeModelStr(model || '').includes(qn) || (!!jan && String(jan).includes(q.trim()));
+}
+const WH_HIT_BG = 'background:#fff4c2;';
 function invItemsTableHtml(s) {
   return `<table class="wh-deliv-side-table"><thead><tr><th>型番（摘要）</th><th>数量</th><th>単価</th><th>金額</th></tr></thead><tbody>${s.items.map(it => `
-      <tr><td>${escapeHtmlMain(it.model || '')}${it.consign ? ' <span style="color:var(--teal);font-weight:700">📦委託分</span>' : ''}</td>
+      <tr${whDelivItemHit(it.model, it.jan) ? ` style="${WH_HIT_BG}"` : ''}><td>${escapeHtmlMain(it.model || '')}${it.consign ? ' <span style="color:var(--teal);font-weight:700">📦委託分</span>' : ''}</td>
       <td class="n">${it.qty}</td><td class="n">¥${(Number(it.price) || 0).toLocaleString('ja-JP')}</td><td class="n">¥${(Number(it.amount) || 0).toLocaleString('ja-JP')}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>合計（税込）</td><td class="n">${s.itemQty}</td><td></td><td class="n">¥${s.total.toLocaleString('ja-JP')}</td></tr></tfoot></table>
       ${s.subtotal ? `<div style="text-align:right;font-size:11.5px;color:var(--text-muted);margin-top:4px">小計 ¥${Number(s.subtotal).toLocaleString('ja-JP')}／消費税 ¥${Number(s.tax || 0).toLocaleString('ja-JP')}</div>` : ''}`;
@@ -7607,7 +7615,7 @@ function renderWhDelivHistory() {
     const matchedHtml = matched ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matched.map(it => `${escapeHtmlMain(deliverySlipItemModel(it) || deliverySlipItemName(it) || '')} ${it.qty}個`).join('／')}</div>` : '';
     const isOpen = _whDelivHistoryExpanded.has(s.slipId);
     const itemsHtml = s.items.map(it => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px ${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? '6px;' + WH_HIT_BG + 'border-radius:4px' : '0'};border-bottom:1px solid var(--border)">
         <span style="flex:1;min-width:0;overflow-wrap:break-word;word-break:break-all;font-size:12.5px;color:var(--text)">${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</span>
         <span style="flex-shrink:0;font-size:12px;color:var(--text-muted)">${it.qty}個${it.type !== 'consign' ? `／¥${(it.amount||0).toLocaleString('ja-JP')}` : ''}</span>
       </div>`).join('');
@@ -7687,7 +7695,7 @@ function renderWhDelivSidePanel(slip) {
   }
   const modeBtn = (m, label) => `<button type="button" class="tab-switch-btn ${_whDelivSideMode === m ? 'active' : ''}" onclick="setWhDelivSideMode('${m}')">${label}</button>`;
   const itemsTable = `<table class="wh-deliv-side-table"><thead><tr><th>型番</th><th>数量</th><th>単価</th><th>金額</th></tr></thead><tbody>${slip.items.map(it => `
-      <tr><td>${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</td>
+      <tr${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? ` style="${WH_HIT_BG}"` : ''}><td>${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</td>
       <td class="n">${it.qty}</td><td class="n">${it.type !== 'consign' && it.qty ? '¥' + Math.round((it.amount || 0) / it.qty).toLocaleString('ja-JP') : ''}</td>
       <td class="n">${it.type !== 'consign' ? '¥' + (it.amount || 0).toLocaleString('ja-JP') : '—'}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td>合計</td><td class="n">${slip.itemQty}</td><td></td><td class="n">¥${slip.total.toLocaleString('ja-JP')}</td></tr></tfoot></table>`;
@@ -26780,7 +26788,9 @@ function ilDefaultPlan(inv) {
   // 同じ日に分けた請求書がある（昇輝のまとまり）ときも、全部そろうまで数が合わないので在庫は初めは直さない
   const splitDay = md.src === '昇輝' && ilSameDaySiblings(inv) > 0;
   // チェックしていない候補の納品書があるときは、二重に減らさないよう在庫は初めは直さない（確認画面で選んでから）
-  return { sel, applyStock: !!recent && !md.split && !splitDay && !unchecked, link: md.mode === 'slip' && !already, preDone: {}, settleConsign: true };
+  return { sel, applyStock: !!recent && !md.split && !splitDay && !unchecked, link: md.mode === 'slip' && !already, preDone: {},
+    // 14日より前の請求書の委託分は、この機能ができる前に委託リストで手で精算している可能性が高いので、初めは精算しない
+    settleConsign: !!recent };
 }
 // 在庫の差（+は在庫から減らす数、-は在庫に戻す数）
 function ilDiff(inv, plan) {
