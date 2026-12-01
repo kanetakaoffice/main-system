@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-11-30a">
+<meta name="app-build" content="2026-12-01a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -147,6 +147,7 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .wh-sr-in input { width:64px !important; flex:none; min-width:0; padding:7px 8px !important; font-size:15px; border:1.5px solid var(--border); border-radius:8px; background:var(--white); box-sizing:border-box; }
 .wh-sr-in input[id^="wh-sr-p-"] { width:104px !important; }
 .wh-sr-in button { padding:8px 11px; font-size:13px; font-weight:700; border:none; border-radius:8px; background:#0f766e; color:#fff; cursor:pointer; white-space:nowrap; font-family:inherit; }
+.wh-sr-in button.consign { background:var(--white); color:#0f766e; border:1.5px solid #0f766e; }
 .wh-sr.pick { cursor:pointer; }
 .wh-sr.pick:hover { border-color:#5eead4; background:#f0fdfa; }
 .wh-sr-go { font-size:12.5px; font-weight:700; color:#0f766e; white-space:nowrap; flex-shrink:0; }
@@ -4889,6 +4890,8 @@ function searchWhItemByModel() {
         <input type="number" inputmode="numeric" min="1" id="wh-sr-q-${sel._key}" placeholder="数量" title="数量（空欄なら1）" onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('wh-sr-p-${sel._key}').focus();}if(event.key==='Escape'){whSrUnselect();}">
         <input type="number" inputmode="numeric" min="0" id="wh-sr-p-${sel._key}" placeholder="単価" title="単価（空欄でもOK）" onkeydown="if(event.key==='Enter'){event.preventDefault();selectWhItemModelResult('${sel._key}');}if(event.key==='Escape'){whSrUnselect();}">
         <button type="button" onclick="selectWhItemModelResult('${sel._key}')">＋ 追加</button>
+        <!-- 要望：「すでに預かり（委託）と分かっている商品は、追加するときにその場で委託にしたい」 -->
+        <button type="button" class="consign" onclick="selectWhItemModelResult('${sel._key}', true)" title="委託（預かり）の印を付けて追加します">📦 委託で追加</button>
       </div>
     </div>
     <button type="button" class="wh-sr-back" onclick="whSrUnselect()">← 別の商品を選ぶ（候補 ${matches.length}件）</button>
@@ -4931,12 +4934,13 @@ function whSrEnter() {
 }
 
 // 検索結果から商品を選ぶと、JANでスキャンした時と同じ経路（addWhItemRow）で納品明細に追加される
-function selectWhItemModelResult(productKey) {
+function selectWhItemModelResult(productKey, consign) {
   const prod = products.find(p => p._key === productKey);
   if (!prod) return;
   const q = parseInt(document.getElementById('wh-sr-q-' + productKey)?.value, 10);
   const pr = document.getElementById('wh-sr-p-' + productKey)?.value;
   const opts = {};
+  if (consign) opts.consign = true;
   if (q > 0) opts.qty = q;
   if (pr !== undefined && pr !== '' && Number(pr) >= 0) opts.price = Math.round(Number(pr));
   addWhItemRow(prod, opts);
@@ -5135,7 +5139,10 @@ function addWhItemRow(prod, opts) {
   // 保管場所ごとの在庫：出庫元（事務所）が同じ行にだけ合流させる。出庫元の初期値は、
   // 定位置に在庫があれば定位置、無ければ在庫のある事務所（清洲から出すときは行ごとに切り替える）
   const defLoc = getDefaultOutLoc(prod);
-  const existing = _whDelivItems.find(it => it.productKey === prod._key && it.unitPrice === defaultPrice && !it._consignMarked && !it._carryMarked && (it.loc || defLoc) === defLoc);
+  // 「📦 委託で追加」のときは、同じ商品・同じ出庫元の委託の行にだけ合流させる
+  const existing = opts.consign
+    ? _whDelivItems.find(it => it.productKey === prod._key && it._consignMarked && !it._carryMarked && (it.loc || defLoc) === defLoc)
+    : _whDelivItems.find(it => it.productKey === prod._key && it.unitPrice === defaultPrice && !it._consignMarked && !it._carryMarked && (it.loc || defLoc) === defLoc);
   let row;
   if (existing) {
     existing.qty += addQty;
@@ -5144,6 +5151,7 @@ function addWhItemRow(prod, opts) {
     row = existing;
   } else {
     row = { productKey: prod._key, jan: prod.jan, name: prod.name, model: prod.model || '', qty: addQty, unitPrice: defaultPrice, amount: addQty * defaultPrice, loc: defLoc, _uid: _whDelivItemUidSeq++ };
+    if (opts.consign) row._consignMarked = true;
     _whDelivItems.push(row);
   }
   renderWhDelivItems();
@@ -5157,7 +5165,7 @@ function addWhItemRow(prod, opts) {
   // 商品名が空欄のまま仮登録した商品も追加できるよう、表示名が無い場合は型番・JANコードで代用する
   const displayName = prod.model || prod.name || (prod.jan ? 'JAN:' + prod.jan : '') || '商品';
   const n = _whDelivItems.indexOf(row) + 1;
-  showToast(`${displayName} を追加しました（${row.qty}個${row.unitPrice ? '・¥' + row.unitPrice.toLocaleString('ja-JP') : '・単価未入力'}／${n}行目）`);
+  showToast(opts.consign ? `${displayName} を委託で追加しました（${row.qty}個／${n}行目）` : `${displayName} を追加しました（${row.qty}個${row.unitPrice ? '・¥' + row.unitPrice.toLocaleString('ja-JP') : '・単価未入力'}／${n}行目）`);
 }
 
 // 「傷・潰れなどで1個だけ単価を変える」で切り分けた行を削除（取り消す）した場合は、
