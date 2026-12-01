@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-01a">
+<meta name="app-build" content="2026-12-01b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -250,6 +250,81 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .wh-dhandle { flex:0 0 22px; align-self:center; text-align:center; font-size:18px; line-height:1; color:#b0b0b0; cursor:grab; user-select:none; -webkit-user-select:none; touch-action:none; padding:6px 0; }
 .wh-dhandle:hover { color:var(--text); }
 .wh-drow { position:relative; background:var(--white); -webkit-user-select:none; }
+/* 納品明細（1商品1行）と、編集前からの変更の印 */
+.wdc { padding:6px 4px; border-bottom:1px solid var(--border); font-size:13px; }
+.wdc-main { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.wdc-main input, .wdc-main select { padding:6px 7px; font-size:13px; border:1.5px solid var(--border); border-radius:6px; box-sizing:border-box; background:var(--white); min-width:0; }
+.wdc-model { flex:1 1 150px; font-weight:600; }
+.wdc-qty { flex:0 0 58px; width:58px; }
+.wdc-price { flex:0 0 104px; width:104px; }
+.wdc-loc { flex:0 0 112px; width:112px; }
+.wdc-amt { flex:0 0 96px; text-align:right; font-weight:700; }
+.wdc-badge { display:inline-block; text-align:center; padding:5px 0; font-size:11.5px; font-weight:700; border-radius:14px; }
+.wdc-badge.consign { color:var(--teal); background:var(--teal-bg); }
+.wdc-badge.carry { color:#7a4a00; background:#fff1d6; }
+.wdc-btn { background:none; border:none; cursor:pointer; padding:2px 6px; font-size:16px; color:var(--text-muted); flex:0 0 auto; }
+.wdc-btn.on { color:var(--text); font-weight:800; }
+.wdc-btn.del { color:var(--danger); }
+.wdc.chg { background:#fff8e1; }
+.wdc.new { background:#e8f5e9; }
+.wdc-chgline { font-size:11px; margin:3px 0 0 24px; font-weight:700; color:#b45309; }
+.wdc-chgline:empty { display:none; }
+.wdc.new .wdc-chgline { color:#15803d; }
+.wdc-more { padding:8px 0 4px 24px; }
+.wdc-link { background:none; border:none; color:var(--text-muted); font-size:11px; text-decoration:underline; cursor:pointer; padding:0; }
+.wdc-link:disabled { opacity:.3; cursor:default; }
+.wd-head { display:flex; gap:6px; font-size:10px; color:var(--text-muted); padding:4px 4px 2px; align-items:center; }
+.wd-head .wdc-model { font-weight:400; }
+.wd-filter { display:flex; gap:8px; align-items:center; margin:4px 0 6px; }
+.wd-filter input { flex:1; padding:7px 10px; font-size:13px; border:1.5px solid var(--border); border-radius:8px; box-sizing:border-box; }
+.wd-filter span { font-size:11.5px; color:var(--text-muted); white-space:nowrap; }
+.wd-sum { font-size:12px; color:var(--text-sub); padding:6px 10px; margin-bottom:4px; background:var(--surface); border-radius:8px; }
+.wd-sum span { font-weight:800; margin-left:10px; }
+.wd-sum .c { color:#b45309; } .wd-sum .d { color:#b91c1c; } .wd-sum .n { color:#15803d; }
+.wd-dels { margin-top:10px; padding:8px 10px; background:#fef2f2; border-radius:8px; }
+.wd-dels-h { font-size:11.5px; font-weight:800; color:#b91c1c; margin-bottom:4px; }
+.wd-del { display:flex; gap:8px; align-items:center; font-size:12.5px; padding:3px 0; }
+.wd-del .m { flex:1; min-width:0; text-decoration:line-through; color:#7f1d1d; overflow-wrap:anywhere; }
+.wd-del .q { color:var(--text-muted); text-decoration:line-through; white-space:nowrap; }
+.wd-del button { padding:3px 10px; font-size:11px; border:1px solid var(--border); border-radius:12px; background:var(--white); cursor:pointer; white-space:nowrap; }
+.wdc-break { display:none; }
+@media (min-width: 601px) {
+  /* パソコン：1行を低くして、たくさんの商品が1画面に入るようにする */
+  .wdc-main input, .wdc-main select { padding:4px 8px !important; font-size:13px !important; height:30px !important; min-height:0 !important; }
+  .wdc { padding:4px 4px; }
+}
+@media (max-width: 600px) {
+  /* スマホ：1行目に「型番・⋯・✕」、2行目に「数量・単価・出庫元・金額」 */
+  .wd-head { display:none; }
+  .wh-dhandle { order:0; }
+  .wdc-model { order:1; flex:1 1 0; }
+  .wdc-btn { order:2; }
+  .wdc-break { display:block; order:3; flex-basis:100%; height:0; }
+  .wdc-qty, .wdc-price, .wdc-loc, .wdc-amt { order:4; }
+  .wdc-qty { flex-basis:52px; width:52px; }
+  .wdc-price { flex-basis:108px; width:108px; }
+  .wdc-loc { flex:1 1 70px; width:auto; }
+  .wdc-main input.wdc-qty, .wdc-main input.wdc-price, .wdc-main select.wdc-loc { padding:8px 6px; }
+  .wdc-amt { flex:0 0 auto; min-width:76px; }
+}
+/* 作成・編集中のプレビュー：行をタップして直す／変更の印 */
+.ds-live-row { cursor:pointer; }
+.ds-live-row:hover { outline:2px solid rgba(15,118,110,.45); outline-offset:-1px; }
+.ds-row-wrap.ds-chg { background:#fff1b8 !important; }
+.ds-row-wrap.ds-new { background:#d9f7e3 !important; }
+.ds-row-wrap.ds-del { background:#fde2e2 !important; }
+.ds-row-wrap.ds-del .ds-row span { text-decoration:line-through; color:#b91c1c; }
+.ds-old { text-decoration:line-through; color:#9ca3af; margin-right:4px; font-size:.9em; }
+.ds-chg-new { margin-left:5px; padding:0 4px; font-size:.75em; font-weight:800; color:#15803d; border:1px solid #15803d; border-radius:3px; }
+.wd-pop { display:none; position:fixed; z-index:800; width:260px; background:var(--white); border:1px solid var(--border); border-radius:12px; box-shadow:0 12px 30px rgba(0,0,0,.18); padding:12px; font-size:13px; }
+.wd-pop-h { font-weight:800; margin-bottom:8px; overflow-wrap:anywhere; }
+.wd-pop-r { display:flex; gap:8px; align-items:flex-end; margin-bottom:8px; flex-wrap:wrap; }
+.wd-pop-r .l { width:100%; font-size:11px; color:var(--text-muted); }
+.wd-pop-r label { display:flex; flex-direction:column; font-size:10.5px; color:var(--text-muted); gap:2px; }
+.wd-pop-r input { width:96px; padding:6px 8px; font-size:14px; border:1.5px solid var(--border); border-radius:6px; }
+.wd-pop-b { display:flex; gap:8px; justify-content:space-between; }
+.wd-pop-b button { padding:6px 12px; font-size:12px; border:1px solid var(--border); border-radius:14px; background:var(--white); cursor:pointer; }
+.wd-pop-b button.del { color:var(--danger); border-color:#fca5a5; }
 .wh-drow input, .wh-drow select { -webkit-user-select:text; user-select:text; }
 .wh-drow.wh-dragging { z-index:20; box-shadow:0 10px 24px rgba(0,0,0,.18); border-radius:10px; opacity:.97; transition:none; }
 .wh-drow.wh-drop-before::before, .wh-drow.wh-drop-after::after { content:''; position:absolute; left:0; right:0; height:3px; background:#10b981; border-radius:2px; }
@@ -5409,6 +5484,7 @@ function updateWhItemField(idx, field, value) {
   updateWhDelivTotalDisplay();
   saveWhDelivDraftDebounced();
   if (field === 'unitPrice' && typeof refreshWhItemBuybackLines === 'function') refreshWhItemBuybackLines(idx);
+  wdRefreshMarks();
 }
 
 // 商品名・型番は、スキャン間違いなどでこの納品書の明細だけ修正したい場合のためのその場編集。
@@ -5420,6 +5496,7 @@ function updateWhItemTextField(idx, field, value) {
   saveWhDelivDraftDebounced();
   // 型番を手で直したときは、その型番で他社相場を探し直す
   if (field === 'model' && typeof refreshWhItemBuybackLines === 'function') refreshWhItemBuybackLines(idx);
+  wdRefreshMarks();
 }
 
 function updateWhDelivTotalDisplay() {
@@ -5506,81 +5583,216 @@ function updateWhItemLoc(idx, loc) {
   saveWhDelivDraft();
 }
 
+// ============================================================
+// 納品明細（作成・編集）の画面
+// 要望（12/1）：「納品書作成後に、数や金額の変更・商品の削除・追加がほぼ毎回ある。今の編集画面は
+//  型番を探して数量や金額を入れるのが見にくくて大変。右のプレビューは見やすく、消えた・数が変わった・
+//  金額が変わったがひと目で分かる」→ 次の3つを入れた
+//  1. 明細を「型番｜数量｜単価｜出庫元｜金額」の1行にまとめ、相場・備考・委託・持ち戻りなどは「⋯」で開く。
+//     上の「型番で絞り込み」で、打った型番の行だけに絞れる
+//  2. 右のプレビューの行をタップすると、その場で数量・単価の変更・削除ができる
+//  3. 発行済みの納品書を編集しているときは、編集を始めた時点と比べて変わったところに印を付ける
+//     （削除：取り消し線／数・金額の変更：「2→1」／追加：「追加」）。プレビューにも同じ印を付ける
+// ============================================================
+let _whDelivOrig = null;          // 編集を始めた時点の明細（発行済みの納品書を編集しているときだけ）
+let _whDelivMore = new Set();     // 「⋯」で詳しく開いている行（_uid）
+let _whDelivFilter = '';
+function wdKey(it) { return (it.productKey || ('m:' + normalizeModelStr(it.model || ''))) + (it._consignMarked ? '|c' : '') + (it._carryMarked ? '|r' : ''); }
+function wdAgg(list) {
+  const m = new Map();
+  (list || []).forEach((it, i) => {
+    const k = wdKey(it);
+    const a = m.get(k) || { qty: 0, price: Number(it.unitPrice) || 0, model: it.model, name: it.name, idxs: [], consign: !!it._consignMarked, carry: !!it._carryMarked };
+    a.qty += Number(it.qty) || 0; a.idxs.push(i); m.set(k, a);
+  });
+  return m;
+}
+function wdChanges() {
+  if (!_editingSlipId || !_whDelivOrig) return null;
+  const o = wdAgg(_whDelivOrig), c = wdAgg(_whDelivItems);
+  const byKey = {}, deleted = []; let nChg = 0, nNew = 0;
+  c.forEach((a, k) => {
+    const b = o.get(k);
+    if (!b) { byKey[k] = { type: 'new' }; nNew++; return; }
+    const qc = b.qty !== a.qty, pc = !a.consign && !a.carry && (b.price || 0) !== (a.price || 0);
+    if (qc || pc) { byKey[k] = { type: 'chg', oldQty: b.qty, oldPrice: b.price, qc, pc }; nChg++; }
+  });
+  o.forEach((b, k) => { if (!c.has(k)) deleted.push(Object.assign({ key: k }, b)); });
+  return { byKey, deleted, nChg, nNew, nDel: deleted.length };
+}
+function wdChgLine(ch, it) {
+  if (!ch) return '';
+  if (ch.type === 'new') return '＋ 追加した商品';
+  const p = [];
+  if (ch.qc) p.push(`数量 ${ch.oldQty} → ${wdAgg(_whDelivItems).get(wdKey(it)).qty}`);
+  if (ch.pc) p.push(`単価 ¥${(ch.oldPrice || 0).toLocaleString('ja-JP')} → ¥${(Number(it.unitPrice) || 0).toLocaleString('ja-JP')}`);
+  return '✎ ' + p.join('　');
+}
+function wdSummaryHtml(chs) {
+  if (!chs) return '';
+  if (!chs.nChg && !chs.nNew && !chs.nDel) return '<div class="wd-sum">編集を始めた時点から、まだ変更はありません</div>';
+  return `<div class="wd-sum">編集前からの変更：${chs.nChg ? `<span class="c">変更 ${chs.nChg}</span>` : ''}${chs.nDel ? `<span class="d">削除 ${chs.nDel}</span>` : ''}${chs.nNew ? `<span class="n">追加 ${chs.nNew}</span>` : ''}</div>`;
+}
+function wdDeletedHtml(chs) {
+  if (!chs || !chs.deleted.length) return '';
+  return `<div class="wd-dels"><div class="wd-dels-h">削除した商品（${chs.deleted.length}）</div>${chs.deleted.map(d => `
+    <div class="wd-del"><span class="m">${escapeHtmlMain(d.model || d.name || '')}${d.consign ? '（委託）' : d.carry ? '（持ち戻り）' : ''}</span><span class="q">${d.qty}個${d.consign || d.carry ? '' : `／¥${(d.price || 0).toLocaleString('ja-JP')}`}</span>
+      <button type="button" onclick="wdRestore('${d.key.replace(/'/g, "\\'")}')">元に戻す</button></div>`).join('')}</div>`;
+}
+function wdRestore(key) {
+  if (!_whDelivOrig) return;
+  _whDelivOrig.filter(it => wdKey(it) === key).forEach(it => _whDelivItems.push(Object.assign({}, it, { _uid: _whDelivItemUidSeq++ })));
+  renderWhDelivItems(); saveWhDelivDraft(); showToast('元に戻しました');
+}
+function wdSetFilter(v) { _whDelivFilter = v || ''; wdApplyFilter(); }
+function wdApplyFilter() {
+  const q = normalizeModelStr(_whDelivFilter);
+  let n = 0;
+  document.querySelectorAll('#wh-deliv-items .wh-drow').forEach(el => {
+    const it = _whDelivItems[+el.dataset.idx];
+    const hit = !q || (it && normalizeModelStr((it.model || '') + (it.name || '')).includes(q));
+    el.style.display = hit ? '' : 'none'; if (hit) n++;
+  });
+  const info = document.getElementById('wd-filter-info');
+  if (info) info.textContent = q ? `${n}件` : '';
+}
+function wdToggleMore(uid) { if (_whDelivMore.has(uid)) _whDelivMore.delete(uid); else _whDelivMore.add(uid); renderWhDelivItems(); }
+// 入力のたびに行を描き直すと入力中の欄から外れてしまうので、印・まとめ・プレビューだけを更新する
+let _wdRefreshTimer = null;
+function wdRefreshMarks() {
+  clearTimeout(_wdRefreshTimer);
+  _wdRefreshTimer = setTimeout(() => {
+    const chs = wdChanges();
+    document.querySelectorAll('#wh-deliv-items .wh-drow').forEach(el => {
+      const it = _whDelivItems[+el.dataset.idx]; if (!it) return;
+      const ch = chs && chs.byKey[wdKey(it)];
+      el.classList.toggle('chg', !!ch && ch.type === 'chg'); el.classList.toggle('new', !!ch && ch.type === 'new');
+      const line = el.querySelector('.wdc-chgline'); if (line) line.textContent = wdChgLine(ch, it);
+    });
+    const sum = document.getElementById('wd-summary'); if (sum) sum.innerHTML = wdSummaryHtml(chs);
+    const dels = document.getElementById('wd-deleted'); if (dels) dels.innerHTML = wdDeletedHtml(chs);
+    renderWhDelivLivePreview();
+  }, 250);
+}
+
 function renderWhDelivItems() {
   const container = document.getElementById('wh-deliv-items');
   const empty = document.getElementById('wh-deliv-empty');
   if (!container || !empty) return;
+  const chs = wdChanges();
   if (!_whDelivItems.length) {
-    container.innerHTML = '';
+    container.innerHTML = chs ? `<div id="wd-summary">${wdSummaryHtml(chs)}</div><div id="wd-deleted">${wdDeletedHtml(chs)}</div>` : '';
     empty.style.display = 'block';
     updateWhDelivTotalDisplay();
+    renderWhDelivLivePreview();
     return;
   }
   empty.style.display = 'none';
-  // 要望「納品書に載るのは型番・数量・単価だけなので、入力もその項目だけにしてほしい。
-  // そこで港区・清洲どちらの事務所から出すかを選べるようにしてほしい」への対応。
-  // 1行を「型番・数量・単価・出庫元・金額」だけのコンパクトな形にする（商品名は内部には
-  // 持ったままで、納品書の表示・在庫の記録には影響しない）。幅が狭い画面では自動で折り返す。
-  const lbl = t => `<div style="font-size:10px;color:var(--text-muted);margin-bottom:2px">${t}</div>`;
-  const inputStyle = 'width:100%;padding:6px 8px;font-size:13px;border:1.5px solid var(--border);border-radius:6px;box-sizing:border-box';
-  container.innerHTML = _whDelivItems.map((it, idx) => `
-    <div class="wh-drow" data-idx="${idx}" style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px">
-      <div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+  const showLoc = stockLocations.length >= 2;
+  const head = `<div class="wd-head"><span style="width:18px"></span><span class="wdc-model">型番</span><span class="wdc-qty">数量</span><span class="wdc-price">単価（円）</span>${showLoc ? '<span class="wdc-loc">出庫元</span>' : ''}<span class="wdc-amt">金額</span><span style="width:52px"></span></div>`;
+  const filter = `<div class="wd-filter"><input type="search" placeholder="🔎 明細の中を型番で絞り込み（例：xr70）" value="${escapeHtmlMain(_whDelivFilter)}" oninput="wdSetFilter(this.value)"><span id="wd-filter-info"></span></div>`;
+  const rows = _whDelivItems.map((it, idx) => {
+    if (it._uid == null) it._uid = _whDelivItemUidSeq++;
+    const ch = chs && chs.byKey[wdKey(it)];
+    const more = _whDelivMore.has(it._uid);
+    let locSel = '';
+    if (showLoc) {
+      const prod = (products || []).find(p => p._key === it.productKey);
+      if (!it.loc || !stockLocations.some(l => l.id === it.loc)) it.loc = prod ? getDefaultOutLoc(prod) : defaultHomeLoc();
+      const bd = prod ? computeLocBreakdown(prod) : null;
+      locSel = `<select class="wdc-loc" onchange="updateWhItemLoc(${idx}, this.value)" title="出庫元">${stockLocations.map(l => `<option value="${escapeHtmlMain(l.id)}" ${l.id === it.loc ? 'selected' : ''}>${escapeHtmlMain(l.name)}${bd ? `（${bd.byLoc[l.id] || 0}）` : ''}</option>`).join('')}</select>`;
+    }
+    const price = it._carryMarked ? '<span class="wdc-price wdc-badge carry">🚚 持ち戻り</span>'
+      : it._consignMarked ? '<span class="wdc-price wdc-badge consign">📦 委託</span>'
+      : `<input class="wdc-price" type="number" min="0" value="${it.unitPrice}" oninput="updateWhItemField(${idx},'unitPrice',this.value)">`;
+    return `
+    <div class="wh-drow wdc ${ch ? ch.type : ''}" data-idx="${idx}">
+      <div class="wdc-main">
         <div class="wh-dhandle" data-idx="${idx}" title="ドラッグで並べ替え（スマホは行を長押し）">⠿</div>
-        <div style="flex:2 1 150px;min-width:0">
-          ${lbl('型番')}
-          <input type="text" value="${(it.model||'').replace(/"/g,'&quot;')}" oninput="updateWhItemTextField(${idx},'model',this.value)" placeholder="型番" title="${(it.name||'').replace(/"/g,'&quot;')}" style="${inputStyle};font-weight:600">
-        </div>
-        <div style="flex:0 0 72px">
-          ${lbl('数量')}
-          <input type="number" min="1" value="${it.qty}" oninput="updateWhItemField(${idx},'qty',this.value)" style="${inputStyle}">
-        </div>
-        ${it._carryMarked ? `
-        <div style="flex:1 1 110px;padding-bottom:4px">
-          <span style="display:inline-block;padding:5px 12px;font-size:12px;font-weight:700;color:#7a4a00;background:#fff1d6;border-radius:20px">🚚 持ち戻り</span>
-        </div>` : it._consignMarked ? `
-        <div style="flex:1 1 110px;padding-bottom:4px">
-          <span style="display:inline-block;padding:5px 12px;font-size:12px;font-weight:700;color:var(--teal);background:var(--teal-bg);border-radius:20px">📦 委託</span>
-        </div>` : `
-        <div style="flex:1 1 110px">
-          ${lbl('単価（円）')}
-          <input type="number" min="0" value="${it.unitPrice}" oninput="updateWhItemField(${idx},'unitPrice',this.value)" style="${inputStyle}">
-        </div>`}
-        ${whItemLocSelectHtml(it, idx)}
-        <div style="flex:0 0 auto;min-width:72px;text-align:right">
-          ${lbl('金額')}
-          <div id="wh-item-amount-${idx}" style="font-weight:700;color:var(--text);padding:6px 0">${it._consignMarked || it._carryMarked ? '—' : '¥' + it.amount.toLocaleString('ja-JP')}</div>
-        </div>
-        <div style="display:flex;align-items:center;flex-shrink:0;padding-bottom:4px">
-          <div style="display:flex;flex-direction:column">
-            <button onclick="moveWhDelivItem(${idx},-1)" ${idx===0?'disabled':''} style="background:none;border:none;color:var(--text);font-size:12px;line-height:1;padding:1px 4px;cursor:${idx===0?'default':'pointer'};opacity:${idx===0?0.3:1}">▲</button>
-            <button onclick="moveWhDelivItem(${idx},1)" ${idx===_whDelivItems.length-1?'disabled':''} style="background:none;border:none;color:var(--text);font-size:12px;line-height:1;padding:1px 4px;cursor:${idx===_whDelivItems.length-1?'default':'pointer'};opacity:${idx===_whDelivItems.length-1?0.3:1}">▼</button>
-          </div>
-          <button onclick="removeWhDelivItem(${idx})" title="この行を削除" style="background:none;border:none;color:var(--danger);font-size:16px;cursor:pointer;padding:0 4px">✕</button>
-        </div>
+        <input class="wdc-model" type="text" value="${(it.model || '').replace(/"/g, '&quot;')}" oninput="updateWhItemTextField(${idx},'model',this.value)" placeholder="型番" title="${(it.name || '').replace(/"/g, '&quot;')}">
+        <span class="wdc-break"></span>
+        <input class="wdc-qty" type="number" min="1" value="${it.qty}" oninput="updateWhItemField(${idx},'qty',this.value)">
+        ${price}
+        ${locSel}
+        <div class="wdc-amt" id="wh-item-amount-${idx}">${it._consignMarked || it._carryMarked ? '—' : '¥' + (it.amount || 0).toLocaleString('ja-JP')}</div>
+        <button type="button" class="wdc-btn${more ? ' on' : ''}" onclick="wdToggleMore(${it._uid})" title="相場・備考・委託・持ち戻りなど">⋯</button>
+        <button type="button" class="wdc-btn del" onclick="removeWhDelivItem(${idx})" title="この行を削除">✕</button>
       </div>
-      <div style="display:flex;gap:14px;flex-wrap:wrap;margin-top:6px">
-        ${(!it._consignMarked && !it._carryMarked && it.qty > 1) ? `<button onclick="splitWhDelivItem(${idx})" style="background:none;border:none;color:var(--text-muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:0">傷・潰れなどで1個だけ単価を変える</button>` : ''}
-        ${it._carryMarked
-          ? `<button onclick="cbToggleRow(${idx})" style="background:none;border:none;color:var(--text-muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:0">↩︎ 持ち戻りの印を解除</button>`
-          : it._consignMarked
-          ? `<button onclick="moveWhDelivItemToConsign(${idx})" style="background:none;border:none;color:var(--text-muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:0">↩︎ 委託の印を解除</button>`
-          : `<button onclick="moveWhDelivItemToConsign(${idx})" style="background:none;border:none;color:var(--text-muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:0">📦 委託リストへ追加</button>
-             <button onclick="cbToggleRow(${idx})" style="background:none;border:none;color:var(--text-muted);font-size:11px;text-decoration:underline;cursor:pointer;padding:0">🚚 持ち戻り</button>`}
-      </div>
-      <div id="wh-item-bb-${idx}">${whItemBuybackHtml(it, idx)}</div>
-      ${whItemNoteHtml(it, idx)}
-      ${(!it._consignMarked && !it._carryMarked && it._splitFrom != null) ? whItemDamageSectionHtml(it, idx) : ''}
-    </div>`).join('');
+      <div class="wdc-chgline">${wdChgLine(ch, it)}</div>
+      ${more ? `<div class="wdc-more">
+        <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
+          ${(!it._consignMarked && !it._carryMarked && it.qty > 1) ? `<button onclick="splitWhDelivItem(${idx})" class="wdc-link">傷・潰れなどで1個だけ単価を変える</button>` : ''}
+          ${it._carryMarked
+            ? `<button onclick="cbToggleRow(${idx})" class="wdc-link">↩︎ 持ち戻りの印を解除</button>`
+            : it._consignMarked
+            ? `<button onclick="moveWhDelivItemToConsign(${idx})" class="wdc-link">↩︎ 委託の印を解除</button>`
+            : `<button onclick="moveWhDelivItemToConsign(${idx})" class="wdc-link">📦 委託リストへ追加</button>
+               <button onclick="cbToggleRow(${idx})" class="wdc-link">🚚 持ち戻り</button>`}
+          <span style="margin-left:auto;white-space:nowrap">
+            <button onclick="moveWhDelivItem(${idx},-1)" ${idx === 0 ? 'disabled' : ''} class="wdc-link">▲ 上へ</button>
+            <button onclick="moveWhDelivItem(${idx},1)" ${idx === _whDelivItems.length - 1 ? 'disabled' : ''} class="wdc-link">▼ 下へ</button>
+          </span>
+        </div>
+        <div id="wh-item-bb-${idx}">${whItemBuybackHtml(it, idx)}</div>
+        ${whItemNoteHtml(it, idx)}
+        ${(!it._consignMarked && !it._carryMarked && it._splitFrom != null) ? whItemDamageSectionHtml(it, idx) : ''}
+      </div>` : `<div id="wh-item-bb-${idx}" style="display:none"></div>`}
+    </div>`;
+  }).join('');
+  container.innerHTML = `<div id="wd-summary">${wdSummaryHtml(chs)}</div>${filter}${head}${rows}<div id="wd-deleted">${wdDeletedHtml(chs)}</div>`;
+  wdApplyFilter();
   updateWhDelivTotalDisplay();
   renderWhDelivLivePreview();
   setupWhDelivDrag(container);
-  // 買取価格データ（他社相場）をまだ読み込んでいなければ読み込み、終わったら相場の行だけ描き直す
   if (!window._buybackPriceRef && !window._whBbLoading) {
     window._whBbLoading = true;
     loadBuybackPriceRefIfNeeded().then(() => { window._whBbLoading = false; refreshWhItemBuybackLines(); });
   }
 }
+
+// ---- 右のプレビューの行をタップして直す ----
+function wdPreviewClick(e) {
+  const row = e.target.closest('.ds-live-row'); if (!row) return;
+  if (row.dataset.del) { wdRestore(row.dataset.del); return; }
+  const idxs = String(row.dataset.idxs || '').split(',').filter(x => x !== '').map(Number).filter(i => _whDelivItems[i]);
+  if (!idxs.length) return;
+  wdOpenPop(idxs, e.clientX, e.clientY);
+}
+function wdPopEl() {
+  let el = document.getElementById('wd-pop');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'wd-pop'; el.className = 'wd-pop';
+    document.body.appendChild(el);
+    document.addEventListener('mousedown', ev => { const p = document.getElementById('wd-pop'); if (p && p.style.display === 'block' && !p.contains(ev.target) && !ev.target.closest('.ds-live-row')) wdClosePop(); });
+  }
+  return el;
+}
+function wdOpenPop(idxs, x, y) {
+  const el = wdPopEl();
+  const first = _whDelivItems[idxs[0]];
+  const locName = id => ((stockLocations || []).find(l => l.id === id) || {}).name || '';
+  el.innerHTML = `<div class="wd-pop-h">${escapeHtmlMain(first.model || first.name || '')}${first._consignMarked ? '（委託）' : ''}</div>
+    ${idxs.map(i => { const it = _whDelivItems[i]; return `<div class="wd-pop-r">${idxs.length > 1 ? `<span class="l">${escapeHtmlMain(locName(it.loc))}</span>` : ''}
+      <label>数量<input type="number" min="1" value="${it.qty}" onchange="wdPopSet(${i},'qty',this.value)"></label>
+      ${it._consignMarked || it._carryMarked ? '' : `<label>単価<input type="number" min="0" value="${it.unitPrice}" onchange="wdPopSet(${i},'unitPrice',this.value)"></label>`}</div>`; }).join('')}
+    <div class="wd-pop-b"><button type="button" class="del" onclick="wdPopDelete('${idxs.join(',')}')">この商品を削除</button><button type="button" onclick="wdClosePop()">閉じる</button></div>`;
+  el.style.display = 'block';
+  const w = 260, h = el.offsetHeight || 160;
+  el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, x - w / 2)) + 'px';
+  el.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, y + 12)) + 'px';
+  const inp = el.querySelector('input'); if (inp) { inp.focus(); inp.select(); }
+}
+function wdPopSet(i, field, v) {
+  updateWhItemField(i, field, v);
+  const it = _whDelivItems[i]; if (!it) return;
+  const row = document.querySelector(`#wh-deliv-items .wh-drow[data-idx="${i}"]`);
+  if (row) { const inp = row.querySelector(field === 'qty' ? '.wdc-qty' : 'input.wdc-price'); if (inp) inp.value = it[field]; }
+}
+function wdPopDelete(list) {
+  String(list).split(',').map(Number).sort((a, b) => b - a).forEach(i => removeWhDelivItem(i));
+  wdClosePop();
+}
+function wdClosePop() { const el = document.getElementById('wd-pop'); if (el) el.style.display = 'none'; }
 
 // ── 納品明細の各行に、買取スキャナーの他社相場を表示する ──
 // 要望「商談の時に買取スキャナーの相場を見ながら金額を決めているので、納品明細のところで
@@ -5694,11 +5906,15 @@ function renderWhDelivLivePreview() {
   const subject = document.getElementById('wh-deliv-subject')?.value || '';
   pageEl.innerHTML = dsSlipBodyHtml(client, date, subject, '');
   // 持ち戻りの印を付けた行は納品書には載らない（発行時に「回収待ち」へ移る）
-  const items = mergeSlipItemsForPrint(_whDelivItems.filter(it => !it._carryMarked).map(it => ({
+  // _idxs：プレビューの行をタップしたときに直す明細の行／_chg：編集前からの変更の印（画面の確認用。印刷には使わない）
+  const chs = wdChanges();
+  const items = mergeSlipItemsForPrint(_whDelivItems.map((it, i) => [it, i]).filter(([it]) => !it._carryMarked).map(([it, i]) => ({
     model: it.model, name: it.name, qty: it.qty, unitPrice: it.unitPrice, amount: it.amount, productKey: it.productKey,
-    isConsignNote: !!it._consignMarked, damageDetail: it.damageDetail || ''
+    isConsignNote: !!it._consignMarked, damageDetail: it.damageDetail || '', _idxs: [i], _chg: chs ? chs.byKey[wdKey(it)] || null : null
   })));
+  if (chs) chs.deleted.filter(d => !d.carry).forEach(d => items.push({ model: d.model || d.name || '', qty: d.qty, unitPrice: d.price, isConsignNote: d.consign, _del: d.key }));
   renderDeliverySlipColumns(pageEl, items);
+  if (!pageEl._wdBound) { pageEl._wdBound = true; pageEl.addEventListener('click', wdPreviewClick); }
   fitWhDelivLivePreviewScale();
 }
 
@@ -6022,7 +6238,7 @@ async function submitWhDeliverySlip() {
     if (carryRows.length) { try { await cbCreateFromRows(carryRows, client, date); } catch (e) { console.error(e); showToast('回収待ちの登録に失敗しました。持ち戻りの商品を確認してください'); } }
 
     _whDelivItems = [];
-    _editingSlipId = null;
+    _editingSlipId = null; _whDelivOrig = null;
     // 直前の入力で仕込まれた保存タイマーが後から発火して空の下書きを復活させてしまわないよう、ここで確実に止めておく
     if (_whDelivDraftSaveTimer) { clearTimeout(_whDelivDraftSaveTimer); _whDelivDraftSaveTimer = null; }
     try { localStorage.removeItem(WH_DELIV_DRAFT_KEY); } catch(e) {}
@@ -6229,7 +6445,17 @@ function renderDeliverySlipColumns(root, items, opts) {
     // 備考（テキスト）が入力されている行だけ、注記として下に表示する（傷・つぶれの写真は納品書には出さない）
     const noteHtml = it.damageDetail ? '<div class="ds-note">※' + escapeHtmlMain(it.damageDetail) + '</div>' : '';
     const altClass = (idx % 2 === 1) ? ' ds-row-alt' : '';
-    return '<div class="ds-row-wrap ds-measurable' + altClass + '"><div class="ds-row"><span class="ds-model">' + (it.model||'') + '</span><span class="ds-qty">' + it.qty + '</span>' + (hidePrice ? '' : '<span class="ds-price">' + priceDisp + '</span>') + '</div>' + noteHtml + '</div>';
+    // 作成・編集中のプレビューだけ：タップで直せる行と、編集前からの変更の印（印刷・共有では付かない）
+    let live = '', modelHtml = (it.model||''), qtyHtml = String(it.qty), priceHtml = priceDisp;
+    if (it._del) {
+      live = ' ds-live-row ds-del" data-del="' + escapeHtmlMain(it._del);
+    } else if (it._idxs) {
+      live = ' ds-live-row' + (it._chg ? (it._chg.type === 'new' ? ' ds-new' : ' ds-chg') : '') + '" data-idxs="' + it._idxs.join(',');
+      if (it._chg && it._chg.type === 'new') modelHtml += '<span class="ds-chg-new">追加</span>';
+      if (it._chg && it._chg.qc) qtyHtml = '<span class="ds-old">' + it._chg.oldQty + '</span>' + it.qty;
+      if (it._chg && it._chg.pc && !it.isConsignNote) priceHtml = '<span class="ds-old">¥' + (it._chg.oldPrice || 0).toLocaleString('ja-JP') + '</span>' + priceDisp;
+    }
+    return '<div class="ds-row-wrap ds-measurable' + altClass + live + '"><div class="ds-row"><span class="ds-model">' + modelHtml + '</span><span class="ds-qty">' + qtyHtml + '</span>' + (hidePrice ? '' : '<span class="ds-price">' + priceHtml + '</span>') + '</div>' + noteHtml + '</div>';
   };
   const finalEl = root.querySelector('#ds-final');
   const measureEl = root.querySelector('#ds-measure');
@@ -6272,8 +6498,8 @@ function renderDeliverySlipColumns(root, items, opts) {
   const col2 = items.slice(splitIdx);
   let colsHtml = '<div class="ds-col">' + headerHtml + col1.map(rowHtml).join('') + '</div>';
   if (col2.length) colsHtml += '<div class="ds-col">' + headerHtml + col2.map(rowHtml).join('') + '</div>';
-  const totalQty = items.reduce(function(s, it) { return s + (it.qty || 0); }, 0);
-  const totalAmount = items.reduce(function(s, it) { return s + ((it.unitPrice || 0) * (it.qty || 0)); }, 0);
+  const totalQty = items.reduce(function(s, it) { return s + (it._del ? 0 : (it.qty || 0)); }, 0);
+  const totalAmount = items.reduce(function(s, it) { return s + (it._del ? 0 : ((it.unitPrice || 0) * (it.qty || 0))); }, 0);
   finalEl.innerHTML = '<div class="ds-cols-wrap' + (hidePrice ? ' ds-noprice' : '') + '">' + colsHtml + '</div>';
 
   // 型番・数量・単価の間の縦線は、実機の共有・PDF化（html2canvas）で最後まで伸びない・
@@ -6478,6 +6704,7 @@ function mergeSlipItemsForPrint(items) {
       t.qty = (t.qty || 0) + (it.qty || 0);
       t.amount = (t.amount || 0) + (it.amount || 0);
       t.loadChecked = t.loadChecked && it.loadChecked;
+      if (t._idxs && it._idxs) t._idxs = t._idxs.concat(it._idxs);
       return;
     }
     if (key) index[key] = out.length;
@@ -7107,6 +7334,10 @@ function editDeliverySlip(slipId) {
     .sort(compareDeliverySlipItemOrder);
   if (!headerMoves.length) { showToast('対象の納品書が見つかりません'); return; }
   _whDelivItems = deliverySlipMovesToItems(slipId);
+  // 変更の印を付けるため、編集を始めた時点の明細を覚えておく
+  _whDelivItems.forEach(it => { if (it._uid == null) it._uid = _whDelivItemUidSeq++; });
+  _whDelivOrig = _whDelivItems.map(it => Object.assign({}, it));
+  _whDelivFilter = ''; _whDelivMore.clear();
   document.getElementById('wh-deliv-client').value = headerMoves[0].client || '';
   renderClientSelectUI('wh-deliv');
   document.getElementById('wh-deliv-date').value = headerMoves[0].date || '';
@@ -7130,6 +7361,7 @@ function editDeliverySlip(slipId) {
 // 編集モードをやめて、明細を空の状態に戻す（在庫・売上には何も影響しない＝まだ保存していないため）
 function cancelEditDeliverySlip() {
   _editingSlipId = null;
+  _whDelivOrig = null;
   _whDelivItems = [];
   document.getElementById('wh-deliv-client').value = '';
   document.getElementById('wh-deliv-subject').value = '';
