@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-01b">
+<meta name="app-build" content="2026-12-02b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -24489,15 +24489,19 @@ function azParseReport(text) {
     if (isAll) {
       const os = g('order-status').toLowerCase(), is = g('item-status').toLowerCase();
       if (g('fulfillment-channel') && g('fulfillment-channel').toLowerCase() !== 'merchant') continue; // FBAは対象外
-      let status = 'unshipped';
+      let status = 'unshipped', pickupWait = false;
       if (os.startsWith('cancel')) status = 'cancelled';
       else if (is === 'shipped' || os.startsWith('shipped')) status = 'shipped';
+      // Amazonで配送ラベルを買ったあと、配送業者がまだ荷物を読み取っていない「集荷待ち」は、レポートでは
+      // 「Pending - Waiting for Pick Up」などになる。こちらはもう出荷した注文なので、出荷済みとして扱う
+      // （以前は未出荷のままになり、「出荷遅れ」として出荷リストに残っていた：EX-D6 の注文 503-8902448-5247812）
+      else if (os.includes('pick up') || os.includes('pickup') || os.includes('waiting for pick')) { status = 'shipped'; pickupWait = true; }
       // ※全注文レポートでは、出品者出荷のふつうの未出荷注文も order-status が「Pending」になるため、
       //   これだけでは支払い確認中などの「保留中」と見分けられない（2026-11-17 に一度分けたが、未出荷が全部保留中になったので戻した）。
       //   保留中の注文は、出荷リストの各注文の「⏸ 保留中にする」で手で外す（o.held）。
       rows.push({ itemId, orderId: g('amazon-order-id'), sku: g('sku'), asin: g('asin'), title: g('product-name'),
         qty: parseInt(g('quantity'), 10) || 0, price: Number(g('item-price')) || 0, tax: Number(g('item-tax')) || 0,
-        purchaseDate: g('purchase-date'), updated: g('last-updated-date'), status });
+        purchaseDate: g('purchase-date'), updated: g('last-updated-date'), status, pickupWait });
     } else {
       // FBM未出荷注文レポート：個人情報の列（buyer-*・recipient-name・ship-address-*など）は読まない
       rows.push({ itemId, orderId: g('order-id'), sku: g('sku'), asin: '', title: g('product-name'),
@@ -24628,6 +24632,9 @@ function azBuildPlan(parsed) {
     if (!rec.loc) rec.loc = azSuggestLoc(azProduct(rec.productKey), rec.qty || 1);
     const prevStatus = ex ? ex.status : '';
     rec.status = r.status;
+    // 集荷待ち（配送業者がまだ荷物を読み取っていない）の印。ふつうの「出荷済み」になったら外す
+    if (r.pickupWait) { if (!rec.pickupWait) rec.pickupWait = Date.now(); }
+    else if (rec.pickupWait) { delete rec.pickupWait; delete rec.pickupAck; }
     let action = '';
     if (r.status === 'cancelled') { if (rec.deducted) { action = 'restore'; nRestore++; } }
     else if (r.status === 'shipped') {
@@ -25073,6 +25080,11 @@ function azRender() {
         ${pend.map(o => `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;padding:6px 0;border-top:1px solid var(--border);flex-wrap:wrap"><span><b>${azEsc(azModelOf(o) || o.title || '')}</b> ×${Number(o.qty) || 1}　<span class="az-sub">注文 ${azEsc(String(o.purchaseDate || '').slice(5, 10).replace('-', '/'))}・${azEsc(o.orderId || '')}</span></span><button class="az-btn small" onclick="azSetHeld('${o._id}',false)">出荷リストに戻す</button></div>`).join('')}</div>` : ''}</div>` : ''; })()}
     </div>
     ${azPreviewHtml()}
+    ${(() => { const st = azPickupStuck(); return st.length ? `<div class="az-card" style="border-color:#e0a14a;background:#fff8ec"><div class="az-h"><span>🚚 配送が止まっているかもしれない注文 ${st.length}件</span></div>
+      <div style="font-size:11.5px;color:var(--text-muted);margin:-2px 0 6px">Amazonで「集荷待ち」のまま3日以上たっています。セラーセントラルの注文の詳細で、伝票番号の配送情報（遅延・持ち戻りなど）を確かめてください</div>
+      ${st.map(o => `<div class="az-ord" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div style="min-width:0"><div class="az-model">${escapeHtmlMain(azModelOf(o) || '（型番不明）')} <span class="az-qty">×${o.qty || 1}</span></div>
+        <div class="az-title" style="font-size:11.5px">注文 ${escapeHtmlMain(o.orderId || '')}・購入 ${escapeHtmlMain(String(o.purchaseDate || '').slice(0, 10))}</div></div>
+        <button class="az-btn small" onclick="azAckPickup('${o._id}')">確認した（外す）</button></div>`).join('')}</div>` : ''; })()}
     ${issues.length ? `<div class="az-card" style="border-color:#e6b35a"><div class="az-h"><span>⚠️ 要確認（出荷済みで在庫を減らせていない注文）${issues.length}件</span></div>${issues.map(issueCard).join('')}</div>` : ''}
     <div class="az-cols"><div>
     ${unshipped.length ? sections.filter(x => x.day <= today).map(sectionHtml).join('') : '<div class="az-card"><div class="az-h"><span>📦 梱包リスト</span></div><div class="az-empty">未出荷の注文はありません</div></div>'}
@@ -25288,6 +25300,20 @@ async function azSetPacked(ids, val) {
   catch (e) { showToast('保存に失敗しました'); }
 }
 // 保留中（支払いの確認中など）の注文を出荷リストから外す／戻す
+// 要望：「出荷遅れで残っていたから、配送が止まっている（集荷待ちのまま）のに気づけた。今後も気づけるようにしたい」
+// → 集荷待ちのまま購入日から3日以上たった注文を、Amazonタブの上の方に「配送が止まっているかもしれない注文」として出す
+function azPickupStuck() {
+  const now = Date.now();
+  return Object.keys(AZ.orders || {}).map(id => Object.assign({ _id: id }, AZ.orders[id]))
+    .filter(o => o.status === 'shipped' && o.pickupWait && !o.pickupAck && o.purchaseDate && (now - new Date(o.purchaseDate).getTime()) >= 3 * 86400000)
+    .sort((a, b) => String(a.purchaseDate).localeCompare(String(b.purchaseDate)));
+}
+async function azAckPickup(id) {
+  const o = AZ.orders[id]; if (!o) return;
+  o.pickupAck = Date.now(); azRender();
+  try { await fetch(authedUrl('/amazonOrders/' + id + '/pickupAck.json'), { method: 'PUT', body: JSON.stringify(o.pickupAck) }); showToast('確認済みにしました'); }
+  catch (e) { showToast('保存に失敗しました'); }
+}
 async function azSetHeld(id, val) {
   const o = AZ.orders[id]; if (!o) return;
   if (val && !(await showConfirm(`「${azModelOf(o) || o.title || ''}」（注文 ${o.orderId || ''}）を保留中にして、出荷リストから外しますか？`))) return;
