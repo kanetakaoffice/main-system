@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-02d">
+<meta name="app-build" content="2026-12-02e">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -21067,7 +21067,7 @@ function tkSideHtml() {
   const open = all.filter(t => t.status !== 'done');
   const emails = tkMemberEmails();
   const peopleHtml = emails.map(e => {
-    const list = open.filter(t => tkInvolved(t, e));
+    const list = open.filter(t => tkAssigned(t, e));
     const doing = list.filter(t => t.status === 'doing' && (t.doingBy === e || t.assignee === e));
     const od = list.filter(tkIsOverdue).length;
     return `<div class="tk-side-person" onclick="tkSetFilter('people')">
@@ -21115,6 +21115,8 @@ async function tkGroupToShared(groupId) {
   for (const x of left.slice(1)) await tkSave('tasks/' + x.id, 'DELETE');
   showToast('共有タスクに変えました');
 }
+// 担当者別・みんなの状況で使う「その人の担当」（共有タスクは一人ひとりには数えず、「👥 全員で共有」の欄にまとめて出す）
+function tkAssigned(t, email) { return !!email && !t.shared && (t.assignee === email || tkHelpers(t).includes(email)); }
 function tkInvolved(t, email) {
   // 共有タスク（全員で共有・誰か一人が対応すれば完了）は、全員の「自分」に出す
   return !!email && (!!t.shared || t.assignee === email || tkHelpers(t).includes(email));
@@ -21509,7 +21511,7 @@ function tkPeopleHtml(all) {
     const rows = [...doing, ...list.filter(t => t.status !== 'doing')].slice(0, 8).map(t => `
       <div class="tk-person-row" onclick="tkOpenTaskView('${t.id}')">
         <span>${t.status === 'doing' ? '▶' : tkIsOverdue(t) ? '⚠️' : '・'}</span>
-        <span class="t">${tkEsc(t.title)}${email && t.assignee !== email ? ' <span style="color:var(--text-muted);font-size:11px">（👥 協力）</span>' : ''}</span>
+        <span class="t">${tkEsc(t.title)}${email && email !== '__shared__' && t.assignee !== email ? ' <span style="color:var(--text-muted);font-size:11px">（👥 協力）</span>' : ''}</span>
         <span style="font-size:11px;color:${tkIsOverdue(t) ? 'var(--danger)' : 'var(--text-muted)'};flex-shrink:0">${t.due ? tkShortDate(t.due) : ''}</span>
       </div>`).join('');
     return `<div class="tk-person">
@@ -21523,8 +21525,11 @@ function tkPeopleHtml(all) {
     </div>`;
   };
   let html = '<div class="tk-people">';
-  emails.forEach(e => { html += card(tkName(e), open.filter(t => tkInvolved(t, e)).sort(tkSortTasks), e === me, e); });
-  const un = open.filter(t => !t.assignee).sort(tkSortTasks);
+  emails.forEach(e => { html += card(tkName(e), open.filter(t => tkAssigned(t, e)).sort(tkSortTasks), e === me, e); });
+  // 不具合の修正（12/2）：共有タスク（担当者を空にしている）が「担当者未定」と全員の欄の両方に出ていた → 専用の欄にまとめた
+  const sh = open.filter(t => t.shared).sort(tkSortTasks);
+  if (sh.length) html += card('👥 全員で共有', sh, false, '__shared__');
+  const un = open.filter(t => !t.assignee && !t.shared).sort(tkSortTasks);
   if (un.length) html += card('🙋 担当者未定', un, false);
   html += '</div>';
   return html;
@@ -21563,14 +21568,15 @@ function tkPersonViewHtml(email) {
 function tkPersonViewInner(email) {
   const today = tkToday();
   const all = tkTaskList().sort(tkSortTasks);
-  const open = all.filter(t => t.status !== 'done' && (email ? tkInvolved(t, email) : !t.assignee));
+  const open = all.filter(t => t.status !== 'done' && (email === '__shared__' ? t.shared : email ? tkAssigned(t, email) : !t.assignee && !t.shared));
   const overdue = open.filter(tkIsOverdue);
   const doing = open.filter(t => !tkIsOverdue(t) && t.status === 'doing');
   const rest = open.filter(t => !tkIsOverdue(t) && t.status !== 'doing');
   const weekAgo = Date.now() - 7 * 86400000;
-  const doneList = email ? all.filter(t => t.status === 'done' && (t.doneAt || 0) >= weekAgo && (tkInvolved(t, email) || t.doneBy === email))
+  const doneList = email === '__shared__' ? all.filter(t => t.status === 'done' && t.shared && (t.doneAt || 0) >= weekAgo).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0))
+    : email ? all.filter(t => t.status === 'done' && (t.doneAt || 0) >= weekAgo && (tkAssigned(t, email) || t.doneBy === email))
     .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)) : [];
-  const title = email ? `${tkName(email)}${email === tkMe() ? '（自分）' : ''}さんのタスク` : '🙋 担当者未定のタスク';
+  const title = email === '__shared__' ? '👥 全員で共有のタスク' : email ? `${tkName(email)}${email === tkMe() ? '（自分）' : ''}さんのタスク` : '🙋 担当者未定のタスク';
   let html = `<h3 style="margin-bottom:4px">${tkEsc(title)}</h3>
     <div style="font-size:12px;color:var(--text-sub);margin-bottom:6px">残り${open.length}件${overdue.length ? `・<b style="color:var(--danger)">期限切れ${overdue.length}件</b>` : ''}</div>`;
   if (!open.length) html += '<div class="tk-list"><div class="tk-empty">未完了のタスクはありません</div></div>';
