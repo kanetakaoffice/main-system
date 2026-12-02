@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-02b">
+<meta name="app-build" content="2026-12-02c">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -130,6 +130,11 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
    ままにしておき、画面幅1024px以上のときだけ右側にプレビュー欄を追加した2カラム表示に切り替える
    （.manual-refresh-btnと同じ考え方：既定では隠しておき、PC幅のメディアクエリだけで見せる）。 */
 .wh-desktop-preview-col { display: none; }
+.wd-topsave, .wd-prevsave { align-items:center; justify-content:space-between; gap:10px; }
+.wd-topsave { margin-bottom:10px; padding:8px 10px; background:var(--white); border:1px solid var(--border); border-radius:10px; position:sticky; top:calc(var(--side-nav-top, 60px) + 4px); z-index:5; }
+.wd-topsave span, .wd-prevsave span { font-size:13px; font-weight:700; color:var(--text); white-space:nowrap; }
+.wd-topsave .btn, .wd-prevsave .btn { width:auto; padding:9px 18px; font-size:13.5px; }
+.wd-prevsave { margin:0 0 10px; padding:10px 12px; background:var(--surface); border-radius:10px; }
 /* 委託リストの精算・返却済みの履歴の1行（型番・個数・金額・日付） */
 .wh-sec-card { background:var(--white); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; margin-top:14px; box-shadow:0 1px 3px rgba(0,0,0,0.06); }
 .wh-sec-h { display:flex; align-items:center; justify-content:space-between; gap:8px; }
@@ -362,6 +367,8 @@ body.wh-drag-active { cursor:grabbing; user-select:none; -webkit-user-select:non
   .wh-hc.d { color:var(--text-sub); }
 }
 @media (min-width: 1024px) {
+  /* パソコンの広い画面では、右のプレビューの上の「合計＋保存」の帯を使うので、明細の上のボタンは出さない */
+  #wh-deliv-top-save { display:none !important; }
   .wh-desktop-layout { display: flex; align-items: flex-start; gap: 20px; }
   .wh-desktop-layout > .wh-desktop-main { flex: 1 1 0; min-width: 0; }
   .wh-desktop-preview-col { display: block; flex: 0 0 380px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
@@ -2328,6 +2335,12 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
       <span id="wh-deliv-edit-banner-text">編集中の納品書があります</span>
       <button onclick="cancelEditDeliverySlip()" style="background:none;border:none;color:#7a5a00;text-decoration:underline;font-size:12px;cursor:pointer">編集をやめる</button>
     </div>
+    <!-- 要望：「保存ボタンが下にしかないので、上にもあると便利」→ 明細の上にも保存ボタンを置いた（スマホ・タブレット用。
+         パソコンの広い画面では、右のプレビューの上の「合計＋保存」の帯を使う） -->
+    <div id="wh-deliv-top-save" class="wd-topsave" style="display:none">
+      <span id="wh-deliv-top-save-total"></span>
+      <button class="btn btn-gold wh-deliv-submit-alt" onclick="submitWhDeliverySlip()">発行する</button>
+    </div>
     <div class="card wh-items-card">
       <div class="card-title">納品明細</div>
       <!-- 要望：「商品が増えると下へ伸びていき、追加してから数量・金額を入れに行くのが大変」への対応。
@@ -2353,6 +2366,11 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
        画面幅1024px未満（スマホなど）では.wh-desktop-preview-colごとCSSで非表示になる -->
   <div class="wh-desktop-preview-col" id="wh-deliv-preview-col">
     <div class="card">
+      <!-- パソコン：プレビューの上に「合計＋保存」。プレビュー欄は画面に付いてくるので、明細をスクロールしても押せる -->
+      <div id="wh-deliv-preview-save" class="wd-prevsave" style="display:none">
+        <span id="wh-deliv-preview-save-total"></span>
+        <button class="btn btn-gold wh-deliv-submit-alt" onclick="submitWhDeliverySlip()">発行する</button>
+      </div>
       <div class="card-title">プレビュー（作成中の納品書）</div>
       <div id="wh-deliv-live-preview-empty" style="text-align:center;padding:20px 12px 24px;color:var(--text-muted);font-size:12.5px">商品を追加すると、ここに納品書のプレビューが表示されます</div>
       <div id="wh-deliv-live-preview-scale-wrap" style="display:none;overflow:hidden;background:var(--surface);padding:8px;margin:0 16px 16px;border-radius:8px">
@@ -5502,12 +5520,15 @@ function updateWhItemTextField(idx, field, value) {
 function updateWhDelivTotalDisplay() {
   const totalEl = document.getElementById('wh-deliv-total');
   if (!totalEl) return;
-  if (!_whDelivItems.length) { totalEl.style.display = 'none'; return; }
+  const altBars = ['wh-deliv-top-save', 'wh-deliv-preview-save'].map(id => document.getElementById(id)).filter(Boolean);
+  if (!_whDelivItems.length) { totalEl.style.display = 'none'; altBars.forEach(el => { el.style.display = 'none'; }); return; }
   // 委託の印が付いた行は単価が未確定（精算時に別途決める）ため、合計金額には含めない
   const total = _whDelivItems.reduce((s,it) => s + (it._consignMarked || it._carryMarked ? 0 : it.amount), 0);
   const totalQty = _whDelivItems.reduce((s,it) => s + (it.qty || 0), 0);
   totalEl.style.display = 'flex';
   totalEl.innerHTML = `<span>合計（${totalQty}個）</span><span>¥${total.toLocaleString('ja-JP')}</span>`;
+  altBars.forEach(el => { el.style.display = 'flex'; const t = el.querySelector('span'); if (t) t.textContent = `合計 ${totalQty}個　¥${total.toLocaleString('ja-JP')}`; });
+  if (typeof updateWhDelivSubmitButtonLabel === 'function') updateWhDelivSubmitButtonLabel();
 }
 
 // ── 納品書作成の下書き自動保存 ──
@@ -7379,6 +7400,7 @@ function updateWhDelivSubmitButtonLabel() {
   const btn = document.getElementById('wh-deliv-submit-btn');
   if (!btn) return;
   btn.textContent = _editingSlipId ? '💾 変更を保存する' : '発行する';
+  document.querySelectorAll('.wh-deliv-submit-alt').forEach(b => { b.textContent = btn.textContent; });
 }
 
 // ===== 請求書（freee）作成済みトラッキング =====
