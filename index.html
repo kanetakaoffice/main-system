@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-02c">
+<meta name="app-build" content="2026-12-02d">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -130,6 +130,13 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
    ままにしておき、画面幅1024px以上のときだけ右側にプレビュー欄を追加した2カラム表示に切り替える
    （.manual-refresh-btnと同じ考え方：既定では隠しておき、PC幅のメディアクエリだけで見せる）。 */
 .wh-desktop-preview-col { display: none; }
+.tk-grp-box { margin:6px 0 2px; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+.tk-grp-row { display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; border-bottom:1px solid var(--border); }
+.tk-grp-row:last-child { border-bottom:none; }
+.tk-grp-row .nm { flex:1; font-weight:700; color:var(--text); }
+.tk-grp-row .st { font-size:11.5px; color:#c0392b; font-weight:700; }
+.tk-grp-row.on .nm { color:var(--text-muted); font-weight:400; }
+.tk-grp-row.on .st { color:var(--success); }
 .wd-topsave, .wd-prevsave { align-items:center; justify-content:space-between; gap:10px; }
 .wd-topsave { margin-bottom:10px; padding:8px 10px; background:var(--white); border:1px solid var(--border); border-radius:10px; position:sticky; top:calc(var(--side-nav-top, 60px) + 4px); z-index:5; }
 .wd-topsave span, .wd-prevsave span { font-size:13px; font-weight:700; color:var(--text); white-space:nowrap; }
@@ -21089,8 +21096,28 @@ function tkHelpers(t) {
   return (Array.isArray(h) ? h : Object.values(h)).filter(Boolean);
 }
 // そのタスクに関わっているか（まとめ役＝担当者、または一緒にやる人）
+// 一人ずつ作った全員分のタスクを、「誰か一人が対応すれば完了」の共有タスク1件にまとめる
+async function tkGroupToShared(groupId) {
+  const g = tkTaskList().filter(x => x.groupId === groupId);
+  const left = g.filter(x => x.status !== 'done');
+  if (!left.length) return;
+  // すでに誰かが終えていれば、共有タスクとしては「完了」になる（誰か一人が対応すれば終わりのため）
+  const doneBy = g.filter(x => x.status === 'done' && !x.skipped).sort((a, b) => (a.doneAt || 0) - (b.doneAt || 0))[0];
+  if (!(await showConfirm(`「${left[0].title}」を、全員で共有するタスク（誰か一人が対応すれば完了）に変えますか？\n一人ずつのタスク（まだ終わっていない${left.length}件）は1件にまとまります。${doneBy ? `\nすでに${tkName(doneBy.assignee)}さんが完了しているので、完了済みになります。` : ''}`))) return;
+  const keep = left[0], keepId = keep.id;
+  const t = TK.tasks[keepId];
+  const patch = { shared: true, assignee: '', groupId: null, helpers: null };
+  if (doneBy) Object.assign(patch, { status: 'done', doneBy: doneBy.doneBy || doneBy.assignee, doneAt: doneBy.doneAt || Date.now() });
+  Object.assign(t, patch); Object.keys(t).forEach(k => { if (t[k] === null) delete t[k]; });
+  for (const x of left.slice(1)) delete TK.tasks[x.id];
+  tkRefreshAll();
+  await tkSave('tasks/' + keepId, 'PATCH', patch);
+  for (const x of left.slice(1)) await tkSave('tasks/' + x.id, 'DELETE');
+  showToast('共有タスクに変えました');
+}
 function tkInvolved(t, email) {
-  return !!email && (t.assignee === email || tkHelpers(t).includes(email));
+  // 共有タスク（全員で共有・誰か一人が対応すれば完了）は、全員の「自分」に出す
+  return !!email && (!!t.shared || t.assignee === email || tkHelpers(t).includes(email));
 }
 // ──────────────────────────────────────────────
 // 「完了したら次にやること」（順番に続く流れ）
@@ -21245,7 +21272,8 @@ function tkItemHtml(t, compact) {
   const doing = t.status === 'doing';
   const od = tkIsOverdue(t);
   const cls = done ? 'done' : od ? 'overdue' : doing ? 'doing' : '';
-  const assignTag = !t.assignee
+  const assignTag = t.shared ? '<span class="tk-tag me">👥 全員で共有（誰か一人が対応すれば完了）</span>'
+    : !t.assignee
     ? '<span class="tk-tag none">担当未定</span>'
     : `<span class="tk-tag ${t.assignee === me ? 'me' : ''}">${tkEsc(tkName(t.assignee))}</span>`;
   const soft = tkIsSoft(t) && t.due;
@@ -21264,10 +21292,19 @@ function tkItemHtml(t, compact) {
   const cl = tkChecklist(t);
   const clDone = cl.filter(c => c.done).length;
   const clTag = cl.length ? `<span class="tk-tag ${clDone === cl.length ? 'me' : ''}">☑ ${clDone}/${cl.length}</span>` : '';
-  let groupTag = '';
+  let groupTag = '', groupHtml = '', grpRow = null;
   if (t.groupId) {
     const g = tkTaskList().filter(x => x.groupId === t.groupId);
     groupTag = `<span class="tk-tag">👪 全員分 ${g.filter(x => x.status === 'done').length}/${g.length}人完了</span>`;
+    // 「全員」の一覧では、一人ずつのタスクを1行にまとめて出す（誰が終わったかは開くと分かる）
+    if (TK.filter === 'all') {
+      grpRow = { all: g, done: g.filter(x => x.status === 'done').length, mine: g.find(x => x.assignee === me) };
+      groupHtml = `<div class="tk-grp-box">${g.slice().sort((a, b) => (a.status === 'done') - (b.status === 'done') || tkName(a.assignee).localeCompare(tkName(b.assignee), 'ja')).map(x => `
+        <div class="tk-grp-row ${x.status === 'done' ? 'on' : ''}"><button class="tk-cl-check ${x.status === 'done' ? 'on' : ''}" onclick="tkToggleDone('${x.id}')">✓</button>
+          <span class="nm">${tkEsc(tkName(x.assignee))}${x.assignee === me ? '（自分）' : ''}</span>
+          <span class="st">${x.status === 'done' ? (x.skipped ? '🚫 今回はなし' : '✅ ' + tkStamp(x.doneAt)) : x.status === 'doing' ? '▶ 作業中' : 'まだ'}</span></div>`).join('')}</div>
+        ${!t.seriesId && g.some(x => x.status !== 'done') ? `<div style="text-align:right;margin-top:4px"><button class="tk-edit-btn" onclick="tkGroupToShared('${t.groupId}')" title="誰か一人が対応すれば終わりのタスクに変えます">👥 共有タスクに変える（誰か一人が対応すれば完了）</button></div>` : ''}`;
+    }
   }
   const open = !!TK.expanded[t.id];
   const clHtml = cl.length ? `<div class="tk-cl-box">${cl.map(c => `
@@ -21287,6 +21324,7 @@ function tkItemHtml(t, compact) {
   const detailHtml = open ? `<div class="tk-detail" onclick="event.stopPropagation()">
       <div class="tk-meta">${statusTag}${assignTag}${helperTag}${dueTag}${prioTag}${clTag}${groupTag}${rep}${waitTag}${thenTag}${fromTag}</div>
       ${who}
+      ${groupHtml}
       ${t.detail ? `<div class="tk-detail-memo">${tkEsc(t.detail).replace(/\n/g, '<br>')}</div>` : ''}
       ${clHtml}
       <div class="tk-detail-foot">
@@ -21305,7 +21343,9 @@ function tkItemHtml(t, compact) {
   ].join('');
   const showAssignee = !TK._hideAssignee;
   const iAmHelper = helpers.includes(me) && t.assignee !== me;
-  const whoShort = showAssignee
+  const whoShort = grpRow ? `<span class="tk-r-who ${grpRow.done === grpRow.all.length ? 'me' : ''}">👪 全員 ${grpRow.done}/${grpRow.all.length}人</span>`
+    : t.shared ? '<span class="tk-r-who me">👥 全員で共有</span>'
+    : showAssignee
     ? (!t.assignee ? '<span class="tk-r-who none">未定</span>'
       : `<span class="tk-r-who ${t.assignee === me ? 'me' : ''}">${tkEsc(tkName(t.assignee))}${helpers.length ? ' 他' + helpers.length : ''}</span>`)
     : (iAmHelper ? '<span class="tk-r-who">👥協力</span>' : '');
@@ -21314,7 +21354,7 @@ function tkItemHtml(t, compact) {
     : lateDays ? `目安${tkShortDate(t.due)}・${lateDays}日経過`
     : (od ? '⚠️ ' : '') + (soft ? '目安 ' : '') + tkDueLabel(t).replace(/まで$/, '');
   return `<div class="tk-item slim ${cls} ${open ? 'open' : ''}">
-    <button class="tk-check ${done ? 'on' : ''}" onclick="tkToggleDone('${t.id}')" aria-label="完了">✓</button>
+    <button class="tk-check ${(grpRow ? grpRow.mine && grpRow.mine.status === 'done' : done) ? 'on' : ''}" onclick="${grpRow ? (grpRow.mine ? `tkToggleDone('${grpRow.mine.id}')` : `tkToggleExpand('${t.id}')`) : `tkToggleDone('${t.id}')`}" aria-label="完了"${grpRow ? ' title="自分の分を完了にします（ほかの人の分は開いて確認）"' : ''}>✓</button>
     <div class="tk-body" onclick="tkToggleExpand('${t.id}')">
       <div class="tk-line">
         <span class="tk-title" ${done && t.skipped ? 'style="text-decoration:none;color:var(--text-muted)"' : ''}>${doing ? '<span class="tk-doing-mark">▶</span>' : ''}${tkEsc(t.title)}</span>
@@ -21423,19 +21463,22 @@ function tkTasksHtml() {
 }
 function tkTasksListHtml(all, me, today) {
 
+  // 「全員」の一覧では、全員に一人ずつ作ったタスク（groupId が同じ）を1行にまとめる
+  const collapse = list => { if (TK.filter !== 'all') return list; const seen = new Set(); return list.filter(t => !t.groupId || (!seen.has(t.groupId) && seen.add(t.groupId))); };
   const open = all.filter(t => t.status !== 'done');
-  const scope = TK.filter === 'mine' ? open.filter(t => tkInvolved(t, me)) : open;
+  const scope = TK.filter === 'mine' ? open.filter(t => tkInvolved(t, me)) : collapse(open);
   const overdue = scope.filter(tkIsOverdue);
   const doing = scope.filter(t => !tkIsOverdue(t) && t.status === 'doing');
   const rest = scope.filter(t => !tkIsOverdue(t) && t.status !== 'doing');
   const todayList = rest.filter(t => tkIsDueToday(t, today));
   const later = rest.filter(t => t.due && t.due > today && !tkIsDueToday(t, today));
   const someday = rest.filter(tkIsSomeday).sort(tkSortSomeday);
-  const unassigned = TK.filter === 'mine' ? open.filter(t => !t.assignee) : [];
+  const unassigned = TK.filter === 'mine' ? open.filter(t => !t.assignee && !t.shared) : [];
   const weekAgo = Date.now() - 7 * 86400000;
-  const doneList = all.filter(t => t.status === 'done' && (t.doneAt || 0) >= weekAgo)
+  const doneList = collapse(all.filter(t => t.status === 'done' && (t.doneAt || 0) >= weekAgo)
     .filter(t => TK.filter !== 'mine' || tkInvolved(t, me) || t.doneBy === me)
-    .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+    .filter(t => TK.filter !== 'all' || !t.groupId || tkTaskList().filter(x => x.groupId === t.groupId).every(x => x.status === 'done'))
+    .sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0)));
 
   let html = '';
   if (!scope.length && !unassigned.length) html += `<div class="tk-list"><div class="tk-empty">${TK.filter==='mine' ? 'あなたが関わるタスクはありません 🎉' : '未完了のタスクはありません 🎉'}</div></div>`;
@@ -21708,7 +21751,7 @@ function tkSeriesFromTask(t, anchor, me) {
     repeat: t.repeat, anchor, span: span || null,
     checklistTexts: tkChecklist(t).length ? tkChecklist(t).map(c => c.text) : null,
     then: tkThen(t).length ? tkThen(t) : null,
-    seriesGroup: t.seriesGroup || null,
+    seriesGroup: t.seriesGroup || null, shared: t.shared ? true : null,
     createdBy: t.createdBy || me, createdAt: Date.now(), updatedAt: Date.now(), updatedBy: me,
   };
   Object.keys(rec).forEach(k => { if (rec[k] === null) delete rec[k]; });
@@ -21721,7 +21764,7 @@ function tkInstanceFromSeries(sid, sr, ymd) {
     helpers: sr.helpers || null, dueTime: sr.dueTime || '', dueType: sr.dueType || null,
     due: ymd, startDate: sr.span ? tkAddDays(ymd, -sr.span) : null,
     checklist: cl.length ? Object.fromEntries(cl.map((text, i) => ['c' + i, { text, order: i }])) : null,
-    repeat: sr.repeat, seriesId: sid, groupId: sr.seriesGroup ? sr.seriesGroup + '_' + ymd : null,
+    repeat: sr.repeat, seriesId: sid, groupId: sr.seriesGroup ? sr.seriesGroup + '_' + ymd : null, shared: sr.shared ? true : null,
     then: tkThen(sr).length ? tkThen(sr) : null,
     status: 'todo', createdBy: sr.createdBy || '', createdAt: Date.now(),
     autoRepeat: true // 自動で作った分（「新しいタスク」の通知は送らない）
@@ -21843,8 +21886,11 @@ function tkMemberEmails() {
 }
 function tkMemberOptions(selected, isNew) {
   const me = tkMe();
+  // 要望（12/2）：「全員に同じタスクを出すとき、全員がそれぞれやるものと、誰か一人が対応すれば終わりのものを分けたい」
+  //  → 「全員（一人ずつ）」のほかに「全員で共有（誰か一人が対応すれば完了）」を追加。共有は1件だけ作り、shared:true にする
   return `<option value="">未定（誰かお願い）</option>` +
-    (isNew ? `<option value="__each__">全員（一人ずつ同じタスクを作る）</option>` : '') + tkMemberEmails().map(e =>
+    `<option value="__shared__" ${selected === '__shared__' ? 'selected' : ''}>全員で共有（誰か一人が対応すれば完了）</option>` +
+    (isNew ? `<option value="__each__">全員（一人ずつ・それぞれが自分の分を完了にする）</option>` : '') + tkMemberEmails().map(e =>
     `<option value="${tkEsc(e)}" ${e === selected ? 'selected' : ''}>${tkEsc(tkName(e))}${e === me ? '（自分）' : ''}</option>`).join('');
 }
 
@@ -21872,7 +21918,7 @@ function tkOpenTaskModal(id, presetDue) {
     <h3>${t ? 'タスクの編集' : 'タスクを追加'}</h3>
     <div class="tk-f"><label>やること</label><input type="text" id="tkf-title" value="${tkEsc(v.title)}" placeholder="例：〇〇社へ見積書を送る"></div>
     <div class="tk-f"><label>メモ（詳しい内容・注意点）</label><textarea id="tkf-detail" placeholder="任意">${tkEsc(v.detail || '')}</textarea></div>
-    <div class="tk-f"><label>担当者（まとめ役）</label><select id="tkf-assignee" onchange="tkOnAssigneeChange()">${tkMemberOptions(v.assignee || '', !t)}</select></div>
+    <div class="tk-f"><label>担当者（まとめ役）</label><select id="tkf-assignee" onchange="tkOnAssigneeChange()">${tkMemberOptions(v.shared ? '__shared__' : (v.assignee || ''), !t)}</select></div>
     <div class="tk-f" id="tkf-helpers-box"><label>一緒にやる人（任意・何人でも）</label><div class="tk-mem-list">${tkMemberEmails().map(em => `<label><input type="checkbox" class="tkf-helper" value="${tkEsc(em)}" ${tkHelpers(v).includes(em) ? 'checked' : ''}>${tkEsc(tkName(em))}</label>`).join('')}</div></div>
     <div class="tk-f"><label>チェックリスト（作業を小分けにする・任意）</label>
       <div id="tkf-cl">${tkChecklist(v).map(c => tkClEditRow(c.cid, c.text, c.done ? tkName(c.doneBy) : '')).join('')}</div>
@@ -21933,7 +21979,7 @@ function tkClAddRow() {
 function tkOnAssigneeChange() {
   const v = document.getElementById('tkf-assignee')?.value;
   const box = document.getElementById('tkf-helpers-box');
-  if (box) box.style.display = v === '__each__' ? 'none' : '';
+  if (box) box.style.display = v === '__each__' || v === '__shared__' ? 'none' : '';
 }
 async function tkSaveTask(id) {
   const title = document.getElementById('tkf-title').value.trim();
@@ -21955,7 +22001,8 @@ async function tkSaveTask(id) {
   };
   if (rec.startDate && (!rec.due || rec.startDate >= rec.due)) rec.startDate = null; // 期限日以降の開始日は使わない
   const each = rec.assignee === '__each__';
-  const helpers = each ? [] : [...document.querySelectorAll('.tkf-helper:checked')].map(c => c.value).filter(e => e !== rec.assignee);
+  if (rec.assignee === '__shared__') { rec.assignee = ''; rec.shared = true; } else rec.shared = null;
+  const helpers = each || rec.shared ? [] : [...document.querySelectorAll('.tkf-helper:checked')].map(c => c.value).filter(e => e !== rec.assignee);
   rec.helpers = helpers.length ? helpers : null;
   const clRows = [...document.querySelectorAll('#tkf-cl .tk-cl-edit')].map((row, i) => ({
     cid: row.dataset.cid, text: row.querySelector('input').value.trim(), order: i
