@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-02e">
+<meta name="app-build" content="2026-12-03b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -130,6 +130,12 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
    ままにしておき、画面幅1024px以上のときだけ右側にプレビュー欄を追加した2カラム表示に切り替える
    （.manual-refresh-btnと同じ考え方：既定では隠しておき、PC幅のメディアクエリだけで見せる）。 */
 .wh-desktop-preview-col { display: none; }
+.tk-then-bar { display:none; position:fixed; left:50%; transform:translateX(-50%); bottom:calc(84px + env(safe-area-inset-bottom)); z-index:900; width:min(560px, calc(100vw - 24px)); background:#1f2937; color:#fff; border-radius:12px; padding:10px 36px 10px 14px; box-shadow:0 10px 30px rgba(0,0,0,.25); font-size:13px; box-sizing:border-box; }
+.tk-then-bar .r { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:3px 0; }
+.tk-then-bar .t { flex:1; min-width:180px; }
+.tk-then-bar .b { display:flex; gap:6px; }
+.tk-then-bar .b button { padding:5px 12px; border:none; border-radius:14px; background:#fff; color:#1f2937; font-weight:700; font-size:12px; cursor:pointer; }
+.tk-then-bar .x { position:absolute; top:6px; right:8px; background:none; border:none; color:#cbd5e1; font-size:15px; cursor:pointer; }
 .tk-grp-box { margin:6px 0 2px; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
 .tk-grp-row { display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; border-bottom:1px solid var(--border); }
 .tk-grp-row:last-child { border-bottom:none; }
@@ -21213,6 +21219,15 @@ function tkThenRemoveStep(btn) {
 }
 function tkThenReadForm() { return tkThenNest(tkThenReadSteps().filter(x => x.title)); }
 // 完了にしたときに次のタスク（①）を作る。①には②以降を持たせる
+// 次のタスクが作られなかったとき（通信が途中で切れた・作ったタスクが消された など）に作り直す
+async function tkRemakeThen(id) {
+  const t = TK.tasks[id]; if (!t) return;
+  const tids = t.thenIds ? (Array.isArray(t.thenIds) ? t.thenIds : Object.values(t.thenIds)) : [];
+  if (tids.some(nid => TK.tasks[nid])) { showToast('次のタスクはすでにあります'); return; }
+  delete t.thenIds;
+  const made = await tkCreateThenTasks(id, Object.assign(t, { id }), tkMe());
+  if (made.length) showToast(`「${made.map(([, r]) => r.title).join('、')}」をタスクに追加しました`);
+}
 async function tkCreateThenTasks(id, t, me) {
   const list = tkThen(t);
   if (!list.length || t.thenIds) return [];
@@ -21318,6 +21333,15 @@ function tkItemHtml(t, compact) {
   let who = '';
   if (done && t.doneBy && t.skipped) who = `<div class="tk-who">🚫 ${tkEsc(tkName(t.doneBy))}さんが ${tkStamp(t.doneAt)} に「今回はなし」にしました</div>`;
   else if (done && t.doneBy) who = `<div class="tk-who done">✅ ${tkEsc(tkName(t.doneBy))}さんが ${tkStamp(t.doneAt)} に完了</div>`;
+  // 要望（12/3）：「完了したのに次のタスクが出ないことがある」→ 完了したタスクを開くと、作った次のタスクの担当・期限が分かるようにし、
+  //  作られていなければ「次のタスクを作る」ボタンを出す
+  if (done && !t.skipped && tkThen(t).length) {
+    const tids = t.thenIds ? (Array.isArray(t.thenIds) ? t.thenIds : Object.values(t.thenIds)) : [];
+    const made = tids.map(nid => [nid, TK.tasks[nid]]).filter(([, x]) => x);
+    who += made.length
+      ? `<div class="tk-who" style="color:var(--text-sub)">➡ 次のタスク：${made.map(([nid, x]) => `<a href="javascript:void 0" onclick="event.stopPropagation();tkOpenTaskView('${nid}')" style="color:var(--gold-dark);font-weight:700">${tkEsc(x.title)}</a>（${x.assignee ? tkEsc(tkName(x.assignee)) : x.shared ? '全員で共有' : '担当未定'}・${x.status === 'done' ? '完了' : x.due ? tkShortDate(x.due) + 'まで' : '期限なし'}）${x.status !== 'done' && x.due !== tkToday() ? ` <button class="tk-edit-btn" style="padding:2px 10px" onclick="event.stopPropagation();tkSetThenDue('${nid}', 0)">今日にする</button>` : ''}`).join('、')}</div>`
+      : `<div class="tk-who" style="color:#b45309">⚠️ 次のタスク（${tkEsc(tkThen(t).map(x => x.title).join('、'))}）がまだ作られていません <button class="tk-edit-btn" onclick="event.stopPropagation();tkRemakeThen('${t.id}')">➡ 次のタスクを作る</button></div>`;
+  }
   else if (doing && t.doingBy) who = `<div class="tk-who">▶ ${tkEsc(tkName(t.doingBy))}さんが作業中（${tkStamp(t.doingAt)}〜）</div>`;
   const startBtn = done ? '' : doing
     ? `<button class="tk-start stop" onclick="tkToggleDoing('${t.id}')">作業中断</button>`
@@ -21657,7 +21681,30 @@ async function tkToggleDone(id, opts) {
     (thenCount ? `。次の「${tkThen(t).map(x => x.title).join('、')}」をタスクに追加しました` : ''));
   const ok = await tkSave('tasks/' + id, 'PATCH', patch, () => { TK.tasks[id] = prev; if (nextId) delete TK.tasks[nextId]; });
   if (ok && nextRec) await tkSave('tasks/' + nextId, 'PUT', nextRec, () => { delete TK.tasks[nextId]; });
-  if (ok && thenCount) await tkCreateThenTasks(id, t, me);
+  if (ok && thenCount) { const made = await tkCreateThenTasks(id, t, me); tkShowThenBar(made); }
+}
+// 要望（12/3）：「いつもは翌日だが、当日に次の作業になることもある」→ 完了した直後に、作った次のタスクの期日をその場で
+//  「今日」「明日」に変えられる帯を画面の下に出す（完了したタスクを開いたときの「➡ 次のタスク」の行にも同じボタンを出す）
+function tkShowThenBar(made) {
+  if (!made || !made.length) return;
+  let bar = document.getElementById('tk-then-bar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'tk-then-bar'; bar.className = 'tk-then-bar'; document.body.appendChild(bar); }
+  bar.innerHTML = made.map(([nid, r]) => `<div class="r"><span class="t">➡ ${tkEsc(r.title)} を ${r.due ? tkShortDate(r.due) : '期限なし'} に作りました</span>
+    <span class="b"><button onclick="tkSetThenDue('${nid}', 0)">今日にする</button><button onclick="tkSetThenDue('${nid}', 1)">明日にする</button></span></div>`).join('') +
+    `<button class="x" onclick="document.getElementById('tk-then-bar').style.display='none'" aria-label="閉じる">✕</button>`;
+  bar.style.display = 'block';
+  clearTimeout(bar._t); bar._t = setTimeout(() => { bar.style.display = 'none'; }, 12000);
+}
+async function tkSetThenDue(nid, plusDays) {
+  const x = TK.tasks[nid]; if (!x) { showToast('タスクが見つかりません'); return; }
+  const due = tkAddDays(tkToday(), plusDays);
+  const patch = { due, updatedAt: Date.now(), updatedBy: tkMe() };
+  if (x.startDate && x.startDate >= due) patch.startDate = null;
+  Object.assign(x, patch); if (patch.startDate === null) delete x.startDate;
+  const bar = document.getElementById('tk-then-bar'); if (bar) bar.style.display = 'none';
+  tkRefreshAll();
+  await tkSave('tasks/' + nid, 'PATCH', patch);
+  showToast(`「${x.title}」を${plusDays ? '明日' : '今日'}（${tkShortDate(due)}）にしました`);
 }
 // 「今回はなし」：毎週の商談のように、週によって取引がなく作業自体が発生しないとき用。
 // 期限切れ（Overdue）に残さず完了扱いで閉じる。完了と区別するため skipped:true を付け、
