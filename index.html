@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07b">
+<meta name="app-build" content="2026-12-07c">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -136,6 +136,10 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .tk-then-bar .b { display:flex; gap:6px; }
 .tk-then-bar .b button { padding:5px 12px; border:none; border-radius:14px; background:#fff; color:#1f2937; font-weight:700; font-size:12px; cursor:pointer; }
 .tk-then-bar .x { position:absolute; top:6px; right:8px; background:none; border:none; color:#cbd5e1; font-size:15px; cursor:pointer; }
+.pur-buyer-btns { display:inline-flex; gap:0; border:1.5px solid var(--border); border-radius:20px; overflow:hidden; }
+.pur-buyer-btns button { padding:7px 16px; font-size:13px; border:none; background:var(--white); color:var(--text-sub); cursor:pointer; font-family:inherit; }
+.pur-buyer-btns button + button { border-left:1.5px solid var(--border); }
+.pur-buyer-btns button.on { background:var(--teal, #0f766e); color:#fff; font-weight:700; }
 .tk-grp-box { margin:6px 0 2px; border:1px solid var(--border); border-radius:8px; overflow:hidden; }
 .tk-grp-row { display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; border-bottom:1px solid var(--border); }
 .tk-grp-row:last-child { border-bottom:none; }
@@ -1301,6 +1305,12 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
           <div class="field-label">仕入先名を入力 <span class="req">*</span></div>
           <input type="text" id="pur-supplier-other" placeholder="仕入先名を入力してください">
         </div>
+      </div>
+      <div class="field-divider"></div>
+      <!-- 要望（12/7）：代表の仕入と、歩合で働く亨くんの仕入を分けたい。会社の仕入額は全部合わせて見たい → 1件ごとに「仕入担当」を付ける -->
+      <div class="field" style="padding-top:16px">
+        <div class="field-label">仕入担当</div>
+        <div class="pur-buyer-seg"></div>
       </div>
       <div class="field-divider"></div>
       <div class="field" style="padding-top:16px">
@@ -13779,6 +13789,39 @@ function getPurItems() {
   return items;
 }
 
+// ── 仕入担当（代表／歩合の対象者）──
+// 保存：purchases の各記録に buyer（歩合の対象者のメール）。空＝代表（これまでの記録も代表として扱う）
+const PUR_BUYER_NAMES = { 'aoena1212@icloud.com': '亨くん' };
+function purBuyerList() {
+  const staff = (typeof COM !== 'undefined' && COM.settings && COM.settings.staff) ? Object.values(COM.settings.staff).map(x => x.email).filter(Boolean)
+    : (typeof COM_DEFAULT_STAFF !== 'undefined' ? COM_DEFAULT_STAFF : []);
+  return [{ id: '', label: '代表' }].concat([...new Set(staff.map(e => String(e).toLowerCase()))].map(e => ({ id: e, label: purBuyerLabel(e) })));
+}
+function purBuyerLabel(id) {
+  if (!id) return '代表';
+  const n = PUR_BUYER_NAMES[id];
+  if (n) return n;
+  try { const t = tkName(id); if (t && !t.includes('@')) return t; } catch (e) {}
+  return String(id).split('@')[0];
+}
+// 初めの値：歩合の対象者本人が入力するときは本人、それ以外は前回選んだ担当（この端末に覚える）
+let _purBuyer = null;
+function purBuyerCurrent() {
+  if (_purBuyer != null) return _purBuyer;
+  const me = String((typeof currentSessionEmail === 'function' && currentSessionEmail()) || '').toLowerCase();
+  if (purBuyerList().some(b => b.id && b.id === me)) return me;
+  try { const v = localStorage.getItem('purBuyer'); if (v != null && purBuyerList().some(b => b.id === v)) return v; } catch (e) {}
+  return '';
+}
+function purBuyerSet(v) { _purBuyer = v || ''; try { localStorage.setItem('purBuyer', _purBuyer); } catch (e) {} purBuyerRenderSegs(); }
+// 代表｜亨くん のボタン（onPick の __V__ に選んだ値が入る）
+function purBuyerSegHtml(val, onPick) {
+  return `<span class="pur-buyer-btns">${purBuyerList().map(b => `<button type="button" class="${val === b.id ? 'on' : ''}" onclick="${onPick.replace(/__V__/g, `'${b.id}'`)}">${escapeHtmlMain(b.label)}</button>`).join('')}</span>`;
+}
+function purBuyerRenderSegs() {
+  document.querySelectorAll('.pur-buyer-seg').forEach(el => { el.innerHTML = purBuyerSegHtml(purBuyerCurrent(), 'purBuyerSet(__V__)'); });
+}
+document.addEventListener('DOMContentLoaded', () => { purBuyerRenderSegs(); setTimeout(purBuyerRenderSegs, 3000); });
 function getPurchaseData() {
   const date = document.getElementById('pur-date').value;
   const supplierBase = document.getElementById('pur-supplier').value;
@@ -13832,7 +13875,7 @@ async function submitPurchase() {
   if (!data) { showAlert('pur-alert-box','pur-alert-msg','必須項目をすべて入力してください（仕入先が「店舗」の場合は店舗名も必須です）','error'); return; }
   try {
     for (const item of data.items) {
-      await window._fbPushPurchase({ type:'purchase', date: data.date, supplier: data.supplier, amount: item.amount, note: item.note, submittedAt: new Date().toLocaleDateString('ja-JP'), enteredBy: currentSessionEmail() });
+      await window._fbPushPurchase({ type:'purchase', date: data.date, supplier: data.supplier, amount: item.amount, note: item.note, buyer: purBuyerCurrent() || null, submittedAt: new Date().toLocaleDateString('ja-JP'), enteredBy: currentSessionEmail() });
       _purDayCount++;
       _purDayTotal += item.amount;
     }
@@ -14152,7 +14195,10 @@ async function savePurchase(key, rowId) {
   }
 
   try {
-    await fetch(authedUrl('/purchases/'+key+'.json'), {method:'PATCH', body:JSON.stringify({date,supplier,amount,note})});
+    const buyerEl = document.getElementById('ep_buyer_'+rowId);
+    const patch = { date, supplier, amount, note };
+    if (buyerEl) patch.buyer = buyerEl.value || null;
+    await fetch(authedUrl('/purchases/'+key+'.json'), {method:'PATCH', body:JSON.stringify(patch)});
     await loadAll(); showToast('更新しました');
   } catch(e) { showToast('更新に失敗しました'); }
 }
@@ -14393,6 +14439,7 @@ function renderList() {
           </div>
           <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:3px">金額（円）</div>${inp(p.amount,'ep_amount_'+rid,'number')}</div>
           <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:3px">メモ</div>${inp(p.note||'','ep_note_'+rid,'text','メモ')}</div>
+          <div><div style="font-size:11px;color:var(--text-muted);margin-bottom:3px">仕入担当</div><select id="ep_buyer_${rid}" style="font-size:13px;padding:6px 8px;border:1.5px solid var(--gold);border-radius:6px;width:100%;box-sizing:border-box">${purBuyerList().map(b => `<option value="${escapeHtmlMain(b.id)}" ${(p.buyer || '') === b.id ? 'selected' : ''}>${escapeHtmlMain(b.label)}</option>`).join('')}</select></div>
         </div>
         ${editBtnRow(`savePurchase('${p._key}','${rid}')`, `closeEditRow('${rid}')`)}
       </div>`;
@@ -14865,6 +14912,11 @@ function renderPCForm() {
         </div>
         <div class="field-divider"></div>
         <div class="field" style="padding-top:16px">
+          <div class="field-label">仕入担当</div>
+          <div class="pur-buyer-seg"></div>
+        </div>
+        <div class="field-divider"></div>
+        <div class="field" style="padding-top:16px">
           <div class="field-label">金額 <span class="req">*</span></div>
           <input type="number" id="pc-pur-amount" placeholder="0" min="0" style="font-size:20px;font-weight:700;text-align:right">
         </div>
@@ -15014,7 +15066,7 @@ async function pcSubmitPurchase() {
     supplier = other;
   }
   try {
-    await window._fbPushPurchase({ type:'purchase', date, supplier, amount, note, submittedAt: new Date().toLocaleDateString('ja-JP'), enteredBy: currentSessionEmail() });
+    await window._fbPushPurchase({ type:'purchase', date, supplier, amount, note, buyer: purBuyerCurrent() || null, submittedAt: new Date().toLocaleDateString('ja-JP'), enteredBy: currentSessionEmail() });
     document.getElementById('pc-pur-supplier').selectedIndex = 0;
     document.getElementById('pc-pur-store-wrap').style.display = 'none';
     document.getElementById('pc-pur-sup-other-wrap').style.display = 'none';
@@ -20191,7 +20243,7 @@ function bzGroupTitle(kind) {
 function bzRowText(kind, a) {
   if (kind === 'trip') return { title: `${a.name || ''} → ${a.dest || ''}`, sub: a.purpose || '' };
   if (kind === 'expense') return { title: a.payee || '', sub: [a.category, a.note].filter(Boolean).join('・') };
-  if (kind === 'purchase') return { title: a.supplier || '', sub: a.note || '' };
+  if (kind === 'purchase') return { title: a.supplier || '', sub: [a.buyer ? '担当 ' + purBuyerLabel(a.buyer) : '', a.note].filter(Boolean).join('・') };
   const short = a.salesType === '国外（インボイス）' ? '国外' : '国内';
   const pay = a.payStatus === '入金済み' ? '入金済み' : '未入金';
   return { title: a.client || '', sub: [short, pay, a.due ? '期日 ' + bzMD(a.due) : '', a.note].filter(Boolean).join('・') };
@@ -20268,6 +20320,10 @@ function renderBzFormSide(kind) {
   if (kind === 'sales') {
     const unpaid = cur.filter(a => a.payStatus !== '入金済み');
     extraKpi = `<div class="bz-kpi"><div class="bz-kpi-label">うち未入金</div><div class="bz-kpi-value" style="color:${unpaid.length ? 'var(--danger)' : 'var(--success)'}">${yen(bzSum(unpaid))}</div><div class="bz-kpi-note">${unpaid.length}件</div></div>`;
+  } else if (kind === 'purchase') {
+    // 仕入担当別（代表・亨くん）。会社の仕入額は左の合計
+    const byB = purBuyerList().map(b => ({ b, sum: bzSum(cur.filter(a => (a.buyer || '') === b.id)), n: cur.filter(a => (a.buyer || '') === b.id).length }));
+    extraKpi = `<div class="bz-kpi"><div class="bz-kpi-label">仕入担当別</div>${byB.map(x => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-top:3px"><span>${bzEsc(x.b.label)}<span class="bz-sub"> ${x.n}件</span></span><b>${yen(x.sum)}</b></div>`).join('')}</div>`;
   } else if (kind === 'trip') {
     extraKpi = `<div class="bz-kpi"><div class="bz-kpi-label">出張日数</div><div class="bz-kpi-value">${new Set(cur.map(a => a.date)).size}日</div><div class="bz-kpi-note">申請者 ${new Set(cur.map(a => a.name)).size}名</div></div>`;
   }
@@ -24013,9 +24069,34 @@ function renderCommission() {
   const ed = COM.editing ? comAllEntries().find(e => e.staffKey === COM.editing.staffKey && e.id === COM.editing.id) : null;
   const today = ymdKey(new Date());
   const stores = [...new Set(comAllEntries().map(e => e.store).filter(Boolean))];
-  const v = (k, d) => comEsc(ed ? (ed[k] ?? d) : d);
-  const selStaff = ed ? ed.email : (COM.filter || staffEmails[0] || '');
-  if (canEditMonth) html += `<div class="com-card"><h3>${ed ? '明細を編集' : '仕入れ明細を追加'}</h3>
+  const pf = !ed && COM.prefill ? COM.prefill : null;
+  const v = (k, d) => comEsc(ed ? (ed[k] ?? d) : pf ? (pf[k] ?? d) : d);
+  const selStaff = ed ? ed.email : pf ? pf.staff : (COM.filter || staffEmails[0] || '');
+  // 仕入（業務の「仕入」に登録したレシート）との突き合わせ：仕入担当がこの人のレシートと、歩合の明細の仕入額を比べる
+  if (owner) {
+    const purAll = ((window._getPurchases && window._getPurchases()) || []).filter(p => p.buyer && String(p.date || '').slice(0, 7) === COM.ym);
+    const who = (COM.filter ? [COM.filter] : staffEmails).filter(e => purAll.some(p => p.buyer === e) || monthAll.some(x => x.email === e));
+    if (who.length) html += `<div class="com-card"><h3>仕入に登録したレシートとの突き合わせ<small>業務の「仕入」で仕入担当を付けたレシート</small></h3>
+      ${who.map(email => {
+        const ps = purAll.filter(p => p.buyer === email).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        const pSum = ps.reduce((t, p) => t + (Number(p.amount) || 0), 0);
+        const eSum = monthAll.filter(x => x.email === email).reduce((t, x) => t + (Number(x.qty) || 0) * (Number(x.cost) || 0), 0);
+        const diff = pSum - eSum;
+        return `<div style="margin:6px 0 10px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;font-weight:700">
+            <span>${comEsc(purBuyerLabel(email))}</span>
+            <span>レシート ${comYen(pSum)}（${ps.length}件）／明細の仕入額 ${comYen(eSum)} ${diff === 0 ? '<span class="pos">✓ 一致</span>' : `<span class="neg">差 ${comYen(diff)}</span>`}</span></div>
+          ${ps.length ? `<div class="com-scroll"><table><thead><tr><th>日付</th><th>仕入先</th><th class="r">レシート</th><th class="r">明細</th><th></th></tr></thead><tbody>${ps.map(p => {
+            const es = comAllEntries().filter(e => e.purchaseKey === p._key);
+            const got = es.reduce((t, e) => t + (Number(e.qty) || 0) * (Number(e.cost) || 0), 0);
+            const ok = es.length && got === (Number(p.amount) || 0);
+            return `<tr><td>${comEsc(String(p.date).slice(5).replace('-', '/'))}</td><td>${comEsc(p.supplier || '')}</td><td class="r">${comYen(Number(p.amount) || 0)}</td>
+              <td class="r ${ok ? 'pos' : es.length ? 'neg' : ''}">${es.length ? comYen(got) + `（${es.length}件）` : 'まだ'}</td>
+              <td>${canEditMonth && !ok ? `<button class="cm-btn" onclick="comFromPurchase('${p._key}')">${es.length ? '残りを入力' : '明細に入力'}</button>` : ok ? '✓' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+            : '<div class="com-note">この月に仕入担当を付けたレシートはありません</div>'}</div>`;
+      }).join('')}
+      <p class="com-note">「明細に入力」を押すと、レシートの日付・店舗・金額が下の入力欄に入ります。型番・数量・売単価を足して「追加」してください。1枚のレシートに何台かある場合は、残りの金額で続けて入力できます。</p></div>`;
+  }
+  if (canEditMonth) html += `<div class="com-card"><h3>${ed ? '明細を編集' : pf ? '仕入れ明細を追加（レシートから）' : '仕入れ明細を追加'}</h3>
     <form class="com-form" onsubmit="event.preventDefault();comSubmit()" autocomplete="off">
       <label>氏名<select id="com-f-staff">${staffEmails.map(e => `<option value="${comEsc(e)}" ${selStaff === e ? 'selected' : ''}>${comEsc(tkName(e))}</option>`).join('')}</select></label>
       <label>日付<input id="com-f-date" type="date" required value="${v('date', today)}"></label>
@@ -24027,7 +24108,7 @@ function renderCommission() {
       <label>経費（送料など）<input id="com-f-exp" type="number" min="0" value="${v('expense', 0)}" oninput="comPreview()"></label>
       <div style="display:flex;flex-direction:column;gap:6px">
         <span id="com-f-preview" style="font-size:13px;font-weight:700"></span>
-        <div style="display:flex;gap:6px"><button type="submit" class="cm-btn primary">${ed ? '更新' : '追加'}</button>${ed ? '<button type="button" class="cm-btn" onclick="COM.editing=null;renderCommission()">取消</button>' : ''}</div>
+        <div style="display:flex;gap:6px"><button type="submit" class="cm-btn primary">${ed ? '更新' : '追加'}</button>${ed ? '<button type="button" class="cm-btn" onclick="COM.editing=null;renderCommission()">取消</button>' : pf ? '<button type="button" class="cm-btn" onclick="COM.prefill=null;renderCommission()">取消</button>' : ''}</div>
       </div>
     </form>
     <datalist id="com-store-list">${stores.map(s => `<option value="${comEsc(s)}">`).join('')}</datalist>
@@ -24124,6 +24205,9 @@ async function comSubmit() {
     updatedAt: Date.now()
   };
   if (!rec.date || !rec.store || !rec.model || rec.qty <= 0) { showToast('日付・店舗名・型番・数量を入力してください'); return; }
+  // 仕入に登録したレシートから入力した明細は、どのレシートの分かを覚えておく（入れ忘れの確認用）
+  if (COM.editing) { const pv = (COM.entries[COM.editing.staffKey] || {})[COM.editing.id] || {}; if (pv.purchaseKey) rec.purchaseKey = pv.purchaseKey; }
+  else if (COM.prefill && COM.prefill.purchaseKey) rec.purchaseKey = COM.prefill.purchaseKey;
   if (comClosed(rec.date.slice(0, 7))) { showToast(rec.date.slice(0, 7).replace('-', '年') + '月分は確定済みのため追加・変更できません'); return; }
   if (COM.editing) {
     const old = comAllEntries().find(e => e.staffKey === COM.editing.staffKey && e.id === COM.editing.id);
@@ -24154,11 +24238,25 @@ async function comSubmit() {
       showToast('明細を追加しました');
     }
     if (rec.date.slice(0, 7) !== COM.ym) COM.ym = rec.date.slice(0, 7);
+    COM.prefill = null;
     renderCommission();
   } catch (e) {
     console.error(e);
     showToast('保存できませんでした。通信状況をご確認ください');
   }
+}
+// 要望（12/7）：仕入で「亨くん」の印を付けたレシートを、仕入歩合の明細の元として取り込みたい
+// → レシートの日付・店舗・金額を入力欄に入れた状態にする（型番・数量・売単価を足して「追加」）
+function comFromPurchase(key) {
+  const p = ((window._getPurchases && window._getPurchases()) || []).find(x => x._key === key); if (!p) return;
+  const linked = comAllEntries().filter(e => e.purchaseKey === key).reduce((t, e) => t + (Number(e.qty) || 0) * (Number(e.cost) || 0), 0);
+  const store = String(p.supplier || '').replace(/^店舗[（(](.*)[）)]$/, '$1');
+  COM.editing = null;
+  COM.prefill = { staff: p.buyer, date: p.date, store, qty: 1, cost: Math.max(0, (Number(p.amount) || 0) - linked) || '', purchaseKey: key };
+  renderCommission();
+  const f = document.querySelector('#com-root .com-form');
+  if (f) f.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  setTimeout(() => { const m = document.getElementById('com-f-model'); if (m) m.focus(); }, 300);
 }
 
 function comEdit(staffKey, id) {
@@ -27618,7 +27716,8 @@ function piRender(keepFocus) {
   const n = _piRows.filter(ok).length, sum = _piRows.filter(ok).reduce((t, r) => t + r.amount, 0);
   const inp = 'padding:6px 8px;font-size:13.5px;border:1.5px solid var(--border);border-radius:6px;box-sizing:border-box';
   box.innerHTML = `<datalist id="pi-sups">${sups.map(x => `<option value="${escapeHtmlMain(x)}">`).join('')}</datalist>
-    <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:4px">
+    <div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-muted)">全部の仕入担当をまとめて変える ${purBuyerSegHtml(null, `_piRows.forEach(r=>r.buyer=__V__);purBuyerSet(__V__);piRender()`)}</div>
+    <div style="margin-top:6px;border-top:1px solid var(--border);padding-top:4px">
     ${_piRows.map((r, i) => r.status === 'err' ? `<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:12px;color:var(--danger)">${escapeHtmlMain(r.file)}：${escapeHtmlMain(r.err)}</div>` : `
       <div style="padding:9px 0;border-bottom:1px solid var(--border)">
         <label style="display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text-muted);cursor:pointer;margin-bottom:5px">
@@ -27630,6 +27729,7 @@ function piRender(keepFocus) {
           <input id="pi-a-${i}" type="number" inputmode="numeric" placeholder="金額" value="${r.amount || ''}" oninput="piSet(${i},'amount',this.value)" style="${inp}">
           <input id="pi-s-${i}" list="pi-sups" placeholder="仕入先" value="${escapeHtmlMain(r.supplier || '')}" oninput="piSet(${i},'supplier',this.value)" style="${inp};grid-column:1/-1">
           <input id="pi-n-${i}" placeholder="メモ（任意）" value="${escapeHtmlMain(r.note || '')}" oninput="piSet(${i},'note',this.value)" style="${inp};grid-column:1/-1">
+          <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-muted)">仕入担当 ${purBuyerSegHtml(r.buyer == null ? purBuyerCurrent() : r.buyer, `_piRows[${i}].buyer=__V__;piRender()`)}</div>
         </div>
         ${r.warn && !(r.date && r.amount && r.supplier) ? `<div style="font-size:11.5px;color:#b35400;margin-top:4px">${escapeHtmlMain(r.warn)}</div>` : ''}
         ${r.status === 'maybe' ? '<div style="font-size:11.5px;color:#b35400;margin-top:4px">日付・仕入先・金額が同じ仕入がすでにあります（手入力した分かもしれません）</div>' : ''}
@@ -27645,7 +27745,7 @@ async function piCommit() {
   if (!rows.length) return;
   try {
     for (const r of rows) {
-      await window._fbPushPurchase({ type: 'purchase', date: r.date, supplier: r.supplier.trim(), amount: r.amount, note: r.note || '',
+      await window._fbPushPurchase({ type: 'purchase', date: r.date, supplier: r.supplier.trim(), amount: r.amount, note: r.note || '', buyer: (r.buyer == null ? purBuyerCurrent() : r.buyer) || null,
         submittedAt: new Date().toLocaleDateString('ja-JP'), enteredBy: currentSessionEmail(), fromPdf: true });
     }
     _piRows = []; piRender();
