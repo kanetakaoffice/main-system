@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-03b">
+<meta name="app-build" content="2026-12-07b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -1252,7 +1252,7 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
       <input type="file" id="rc-file" accept="image/*" multiple style="display:none" onchange="rcOnFiles(this)">
       <input type="file" id="rc-file-long" accept="image/*" multiple style="display:none" onchange="rcOnLong(this)">
       <div style="padding:0 16px 8px"><button type="button" class="btn btn-secondary" style="width:100%;padding:8px;font-size:12.5px" onclick="rcPick(true)">🧾 長いレシートを何枚かに分けて撮った写真を、1枚のレシートとして読む</button></div>
-      <div style="font-size:12px;color:var(--text-muted);line-height:1.7;padding:0 16px 10px">レシートの写真を選ぶと（何枚でも・スマホならその場で撮影も可）、AIが日付・店名・合計金額を読み取ります。読み取った内容は上の「PDFから登録」と同じ一覧に並ぶので、確認してから登録してください。写真はアプリに保存しません。<span id="rc-setup-link"></span></div>
+      <div style="font-size:12px;color:var(--text-muted);line-height:1.7;padding:0 16px 10px">レシートの写真を選ぶと（何枚でも・スマホならその場で撮影も可）、AIが日付・店名・合計金額を読み取ります。短いレシートは何枚か並べて1枚の写真に撮っても、1枚ずつ別に読み取ります（並べるのは3〜4枚まで）。読み取った内容は上の「PDFから登録」と同じ一覧に並ぶので、確認してから登録してください。写真はアプリに保存しません。<span id="rc-setup-link"></span></div>
       <div id="rc-status" style="padding:0 16px 8px;font-size:12.5px;color:var(--text-muted)"></div>
       <div id="rc-setup" style="display:none;padding:0 16px 14px"></div>
     </div>
@@ -27748,15 +27748,23 @@ async function rcOnFiles(input, grouped) {
       const list = Array.isArray(f) ? f : [f];
       const images = [];
       for (const one of list) images.push(await rcResize(one));
-      const r = await rcCall(c.url, images.length > 1 ? { secret: c.secret, images, mediaType: 'image/jpeg' } : { secret: c.secret, image: images[0], mediaType: 'image/jpeg' });
+      // multi：1枚の写真に何枚かのレシートが並んで写っていても、全部読み取ってもらう（12/7 の Apps Script から対応。
+      //  古い Apps Script は multi を無視して1件だけ返すので、そのときは今までどおり1件として扱う）
+      const r = await rcCall(c.url, images.length > 1 ? { secret: c.secret, images, mediaType: 'image/jpeg' } : { secret: c.secret, image: images[0], mediaType: 'image/jpeg', multi: true });
       f = { name: list.length > 1 ? `${list[0].name || 'レシート'} ほか${list.length - 1}枚（1枚のレシート）` : (list[0].name || 'レシート') };
       if (!r || !r.ok) throw new Error((r && r.error) || 'error');
-      const row = { file: f.name || 'レシート', date: /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : '', amount: Math.round(Number(r.total) || 0), supplier: rcStoreToSupplier(r.store), note: '', fromReceipt: true };
-      const dupe = purchases.find(x => x.date === row.date && Number(x.amount) === row.amount && piNorm(x.supplier) === piNorm(row.supplier));
-      row.status = dupe ? 'maybe' : 'new';
-      row.on = !dupe && !!(row.date && row.amount && row.supplier);
-      if (!row.date || !row.amount || !row.supplier) row.warn = '読み取れなかった項目があります。入力してからチェックを付けてください';
-      rows.push(row);
+      const got = Array.isArray(r.receipts) && r.receipts.length ? r.receipts : [r];
+      const ph = Math.random();
+      got.forEach((g, k) => {
+        const row = { _ph: ph, file: (f.name || 'レシート') + (got.length > 1 ? `（${k + 1}/${got.length}枚目）` : ''), date: /^\d{4}-\d{2}-\d{2}$/.test(g.date || '') ? g.date : '', amount: Math.round(Number(g.total) || 0), supplier: rcStoreToSupplier(g.store), note: '', fromReceipt: true };
+        const dupe = purchases.find(x => x.date === row.date && Number(x.amount) === row.amount && piNorm(x.supplier) === piNorm(row.supplier));
+        row.status = dupe ? 'maybe' : 'new';
+        row.on = !dupe && !!(row.date && row.amount && row.supplier);
+        if (!row.date || !row.amount || !row.supplier) row.warn = '読み取れなかった項目があります。入力してからチェックを付けてください';
+        // 何も読み取れなかったとき（ぼやけている・暗い・古い Apps Script でレシートが2枚以上写っているなど）は、理由の見当を出す
+        if (!row.date && !row.amount && !row.supplier) { row.warn = 'AIが何も読み取れませんでした。ぼやけている・暗い写真は読めません。撮り直すか、手入力してください'; failed++; }
+        rows.push(row);
+      });
     } catch (e) { failed++; rows.push({ file: f.name || 'レシート', err: 'このレシートは読み取れませんでした（' + (e.message === 'image' ? '画像を開けません' : e.message) + '）。手入力してください', on: false, status: 'err' }); }
     done++; st.textContent = `読み取り中… ${done} / ${files.length}`;
   };
@@ -27765,10 +27773,12 @@ async function rcOnFiles(input, grouped) {
   await Promise.all([0, 1, 2].map(async () => { while (queue.length) await work(queue.shift()); }));
   RC.busy = false;
   // 同じレシートを2枚撮った場合など、今回の中での重なりも知らせる
-  rows.forEach((r, i) => { if (r.status !== 'err' && rows.slice(0, i).some(x => x.date === r.date && x.amount === r.amount && x.supplier === r.supplier)) { r.status = 'maybe'; r.on = false; } });
+  // （同じ写真に並べて撮ったレシートどうしは別のレシートなので比べない：同じ店・同じ日・同じ金額を2枚買うこともある）
+  rows.forEach((r, i) => { if (r.status !== 'err' && rows.slice(0, i).some(x => x._ph !== r._ph && x.date === r.date && x.amount === r.amount && x.supplier === r.supplier)) { r.status = 'maybe'; r.on = false; } });
   _piRows = (_piRows || []).concat(rows).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   piRender();
-  st.textContent = `${files.length}枚を読み取りました${failed ? `（${failed}枚は読み取れませんでした）` : ''}。上の一覧で確認してから登録してください。`;
+  const nRead = rows.filter(r => r.status !== 'err').length;
+  st.textContent = `${files.length}枚の写真${nRead > files.length ? `から${nRead}件のレシート` : ''}を読み取りました${failed ? `（${failed}件は読み取れませんでした）` : ''}。上の一覧で確認してから登録してください。`;
   document.getElementById('pi-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function rcRenderLink() {
@@ -27834,24 +27844,32 @@ async function ercOnFiles(input, grouped) {
     try {
       const images = [];
       for (const one of list) images.push(await rcResize(one));
-      const r = await rcCall(c.url, images.length > 1 ? { secret: c.secret, images, mediaType: 'image/jpeg' } : { secret: c.secret, image: images[0], mediaType: 'image/jpeg' });
+      const r = await rcCall(c.url, images.length > 1 ? { secret: c.secret, images, mediaType: 'image/jpeg' } : { secret: c.secret, image: images[0], mediaType: 'image/jpeg', multi: true });
       if (!r || !r.ok) throw new Error((r && r.error) || 'error');
-      const payee = String(r.store || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
-      const row = { file: name, date: /^\d{4}-\d{2}-\d{2}$/.test(r.date || '') ? r.date : '', amount: Math.round(Number(r.total) || 0), payee, category: ercGuessCategory(payee), note: '' };
-      const dupe = expenses.find(x => x.date === row.date && Number(x.amount) === row.amount && piNorm(x.payee) === piNorm(row.payee));
-      row.status = dupe ? 'maybe' : 'new';
-      row.on = !dupe && !!(row.date && row.amount && row.payee && row.category);
-      rows.push(row);
+      // 1枚の写真に何枚かのレシートが並んでいれば、1枚ずつ別の行にする（仕入と同じ）
+      const got = Array.isArray(r.receipts) && r.receipts.length ? r.receipts : [r];
+      const ph = Math.random();
+      got.forEach((g, k) => {
+        const payee = String(g.store || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+        const nm = name + (got.length > 1 ? `（${k + 1}/${got.length}枚目）` : '');
+        if (!payee && !Number(g.total) && !g.date) { failed++; rows.push({ file: nm, err: 'このレシートは読み取れませんでした（AIが何も読み取れませんでした。ぼやけている・暗い写真は読めません）。手入力してください', on: false, status: 'err' }); return; }
+        const row = { _ph: ph, file: nm, date: /^\d{4}-\d{2}-\d{2}$/.test(g.date || '') ? g.date : '', amount: Math.round(Number(g.total) || 0), payee, category: ercGuessCategory(payee), note: '' };
+        const dupe = expenses.find(x => x.date === row.date && Number(x.amount) === row.amount && piNorm(x.payee) === piNorm(row.payee));
+        row.status = dupe ? 'maybe' : 'new';
+        row.on = !dupe && !!(row.date && row.amount && row.payee && row.category);
+        rows.push(row);
+      });
     } catch (e) { failed++; rows.push({ file: name, err: 'このレシートは読み取れませんでした（' + (e.message === 'image' ? '画像を開けません' : e.message) + '）。手入力してください', on: false, status: 'err' }); }
     done++; st.textContent = `読み取り中… ${done} / ${files.length}`;
   };
   const queue = files.slice();
   await Promise.all([0, 1, 2].map(async () => { while (queue.length) await work(queue.shift()); }));
   RC.busy = false;
-  rows.forEach((r, i) => { if (r.status !== 'err' && rows.slice(0, i).some(x => x.date === r.date && x.amount === r.amount && x.payee === r.payee)) { r.status = 'maybe'; r.on = false; } });
+  rows.forEach((r, i) => { if (r.status !== 'err' && rows.slice(0, i).some(x => x._ph !== r._ph && x.date === r.date && x.amount === r.amount && x.payee === r.payee)) { r.status = 'maybe'; r.on = false; } });
   _ercRows = _ercRows.concat(rows).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
   ercRender();
-  st.textContent = `${files.length}枚を読み取りました${failed ? `（${failed}枚は読み取れませんでした）` : ''}。下の一覧で確認してから登録してください。`;
+  const nRead = rows.filter(r => r.status !== 'err').length;
+  st.textContent = `${files.length}枚の写真${nRead > files.length ? `から${nRead}件のレシート` : ''}を読み取りました${failed ? `（${failed}件は読み取れませんでした）` : ''}。下の一覧で確認してから登録してください。`;
 }
 function ercSet(i, k, v) { const r = _ercRows[i]; if (!r) return; r[k] = k === 'amount' ? (parseInt(v, 10) || 0) : v; ercRender(true); }
 function ercRender(keepFocus) {
