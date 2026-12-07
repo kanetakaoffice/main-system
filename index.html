@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07i">
+<meta name="app-build" content="2026-12-07j">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -24041,8 +24041,11 @@ const comNum = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
 
 // 計算：明細ごとの利益＝売単価×数量−仕入単価×数量−経費。歩合は担当者ごとの月の利益合計にルールを当てて決める
 const comCost = e => (Number(e.cost) || 0) * (Number(e.qty) || 0);
-const comSales = e => (Number(e.price) || 0) * (Number(e.qty) || 0);
-const comProfit = e => comSales(e) - comCost(e) - (Number(e.expense) || 0);
+// 要望（12/7）：売単価が決まっていなくても保存したい → 売単価が空の明細は「売値未定」。
+// 売値未定の明細は、仕入額には入れるが、利益・歩合には入れない（売値を入れた時点で入る）
+const comPending = e => e.price === null || e.price === undefined || e.price === '';
+const comSales = e => comPending(e) ? 0 : (Number(e.price) || 0) * (Number(e.qty) || 0);
+const comProfit = e => comPending(e) ? 0 : comSales(e) - comCost(e) - (Number(e.expense) || 0);
 function comCommission(P, ru, m) {
   m = m || ru.method;
   if (P <= 0) return 0;
@@ -24237,7 +24240,7 @@ function renderCommission() {
               <td>${canEditMonth && !ok ? `<button class="cm-btn" onclick="comFromPurchase('${p._key}')">${es.length ? '残りを入力' : '明細に入力'}</button>` : ok ? '✓' : ''}</td></tr>`; }).join('')}</tbody></table></div>`
             : '<div class="com-note">この月に仕入担当を付けたレシートはありません</div>'}</div>`;
       }).join('')}
-      <p class="com-note">「明細に入力」を押すと、レシートの日付・店舗・金額が下の入力欄に入ります。型番・数量・売単価を足して「追加」してください。1枚のレシートに何台かある場合は、残りの金額で続けて入力できます。</p></div>`;
+      <p class="com-note">「明細に入力」を押すと、レシートの日付・店舗・金額が下の入力欄に入ります。型番・数量・売単価を足して「追加」してください（売単価がまだ決まっていなければ空欄のままで大丈夫です）。1枚のレシートに何台かある場合は、残りの金額で続けて入力できます。</p></div>`;
   }
   if (canEditMonth) html += `<div class="com-card"><h3>${ed ? '明細を編集' : pf ? '仕入れ明細を追加（レシートから）' : '仕入れ明細を追加'}</h3>
     <form class="com-form" onsubmit="event.preventDefault();comSubmit()" autocomplete="off">
@@ -24247,7 +24250,7 @@ function renderCommission() {
       <label style="position:relative">型番<input id="com-f-model" required value="${v('model', '')}" oninput="comModelSuggest()" onfocus="comModelSuggest()" onkeydown="comModelKey(event)" onblur="setTimeout(comModelSuggestClose,150)"><div id="com-model-sug" class="com-sug" style="display:none"></div></label>
       <label>数量<input id="com-f-qty" type="number" min="1" required value="${v('qty', 1)}" oninput="comPreview()"></label>
       <label>仕入単価（円）<input id="com-f-cost" type="number" min="0" required value="${v('cost', '')}" oninput="comPreview()"></label>
-      <label>売単価（円）<input id="com-f-price" type="number" min="0" required value="${v('price', '')}" oninput="comPreview()"></label>
+      <label>売単価（円）<input id="com-f-price" type="number" min="0" placeholder="未定なら空欄" value="${v('price', '')}" oninput="comPreview()"></label>
       <label>経費（送料など）<input id="com-f-exp" type="number" min="0" value="${v('expense', 0)}" oninput="comPreview()"></label>
       <div style="display:flex;flex-direction:column;gap:6px">
         <span id="com-f-preview" style="font-size:13px;font-weight:700"></span>
@@ -24261,7 +24264,9 @@ function renderCommission() {
   // 明細一覧
   const list = (owner ? (COM.filter ? monthAll.filter(e => e.email === COM.filter) : monthAll) : monthAll.filter(e => e.email === me))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const pend = list.filter(comPending);
   html += `<div class="com-card"><h3>仕入れ明細<small>${y}年${m}月・${list.length}件</small></h3>
+    ${pend.length ? `<div class="com-note" style="color:#b45309;font-weight:700;margin:0 0 6px">売値未定が${pend.length}件あります（仕入額 ${comYen(pend.reduce((t, e) => t + comCost(e), 0))}）。売値が決まったら「編集」で売単価を入れてください。未定の分は利益・歩合に入っていません。</div>` : ''}
     <div class="com-scroll"><table><thead><tr><th>日付</th>${owner ? '<th>氏名</th>' : ''}<th>店舗名</th><th>型番</th><th class="r">数量</th><th class="r">仕入額</th><th class="r">売値</th><th class="r">利益</th><th class="r">歩合（目安）</th>${canEditMonth ? '<th></th>' : ''}</tr></thead><tbody>
     ${list.length ? list.map(e => {
       const p = comProfit(e), s = statOf[e.email];
@@ -24271,8 +24276,8 @@ function renderCommission() {
       const monthC = cRow ? (cRow.commission || 0) : (s ? s.C : 0);
       const est = p > 0 && posP > 0 ? monthC * p / posP : 0;
       return `<tr><td>${comEsc(String(e.date).slice(5).replace('-', '/'))}</td>${owner ? `<td>${comEsc(tkName(e.email))}</td>` : ''}<td>${comEsc(e.store)}</td><td>${comEsc(e.model)}</td>
-        <td class="r">${Number(e.qty) || 0}</td><td class="r">${comYen(comCost(e))}</td><td class="r">${comYen(comSales(e))}</td>
-        <td class="r ${p < 0 ? 'neg' : 'pos'}">${comYen(p)}</td><td class="r">${comYen(est)}</td>
+        <td class="r">${Number(e.qty) || 0}</td><td class="r">${comYen(comCost(e))}</td>${comPending(e) ? '<td class="r" style="color:#b45309;font-weight:700">未定</td><td class="r" style="color:var(--text-muted)">—</td><td class="r" style="color:var(--text-muted)">—</td>' : `<td class="r">${comYen(comSales(e))}</td>
+        <td class="r ${p < 0 ? 'neg' : 'pos'}">${comYen(p)}</td><td class="r">${comYen(est)}</td>`}
         ${canEditMonth ? `<td><button class="com-rowbtn" onclick="comEdit('${e.staffKey}','${e.id}')">編集</button> <button class="com-rowbtn" onclick="comDelete('${e.staffKey}','${e.id}')">削除</button></td>` : ''}</tr>`;
     }).join('') : `<tr><td colspan="${(owner ? 9 : 8) + (canEditMonth ? 1 : 0)}" class="tk-empty">この月の明細はありません</td></tr>`}
     </tbody></table></div>
@@ -24327,6 +24332,7 @@ function comPreview() {
   const el = document.getElementById('com-f-preview');
   if (!el) return;
   const e = { qty: comNum(document.getElementById('com-f-qty').value), cost: comNum(document.getElementById('com-f-cost').value), price: comNum(document.getElementById('com-f-price').value), expense: comNum(document.getElementById('com-f-exp').value) };
+  if (String(document.getElementById('com-f-price').value).trim() === '') { el.innerHTML = '<span style="color:#b45309">売値未定</span><span style="font-weight:400;font-size:11px;color:var(--text-muted)">（利益・歩合は売値を入れてから）</span>'; return; }
   const p = comProfit(e);
   el.innerHTML = `利益 <span class="${p < 0 ? 'neg' : 'pos'}">${comYen(p)}</span>`;
 }
@@ -24341,7 +24347,7 @@ async function comSubmit() {
     model: document.getElementById('com-f-model').value.trim(),
     qty: comNum(document.getElementById('com-f-qty').value),
     cost: comNum(document.getElementById('com-f-cost').value),
-    price: comNum(document.getElementById('com-f-price').value),
+    price: String(document.getElementById('com-f-price').value).trim() === '' ? null : comNum(document.getElementById('com-f-price').value),
     expense: comNum(document.getElementById('com-f-exp').value),
     staffEmail: email,
     enteredBy: tkMe(),
@@ -24419,7 +24425,7 @@ function comModelSuggest() {
     const pe = past[normalizeModelStr(c.model)];
     let bb = '';
     try { const hit = window._buybackPriceRef && whItemBuybackRec({ model: c.model, jan: c.jan, productKey: c.productKey }); if (hit && hit.rec.q && hit.rec.q[0]) bb = `相場 ${hit.rec.q[0][0]} ¥${hit.rec.q[0][1].toLocaleString('ja-JP')}`; } catch (e) {}
-    const sub = [c.name, c.src === 'stock' ? `在庫${c.stock}個` : '', pe ? `前回 仕入¥${(Number(pe.cost) || 0).toLocaleString('ja-JP')}・売¥${(Number(pe.price) || 0).toLocaleString('ja-JP')}` : '', bb].filter(Boolean).join('・');
+    const sub = [c.name, c.src === 'stock' ? `在庫${c.stock}個` : '', pe ? `前回 仕入¥${(Number(pe.cost) || 0).toLocaleString('ja-JP')}${comPending(pe) ? '・売値未定' : `・売¥${(Number(pe.price) || 0).toLocaleString('ja-JP')}`}` : '', bb].filter(Boolean).join('・');
     return `<div class="com-sug-item" data-i="${i}" onmousedown="event.preventDefault();comModelPick(${i})"><div class="com-sug-model">${comEsc(c.model)}</div>${sub ? `<div class="com-sug-sub">${comEsc(sub)}</div>` : ''}</div>`;
   }).join('');
   box.style.display = 'block';
@@ -24513,6 +24519,8 @@ async function comCloseMonth() {
     staff[k] = { email: rs[0].email, count: rs.length, profit: P, commission: Math.round(comCommission(P, rule)), cost: rs.reduce((t, e) => t + comCost(e), 0) };
   });
   const total = Object.values(staff).reduce((t, x) => t + x.commission, 0);
+  const pendN = Object.values(byStaff).flat().filter(comPending).length;
+  if (pendN && !await showConfirm(`${y}年${m}月分に、売値未定の明細が${pendN}件あります。\n確定すると、この${pendN}件は歩合に入らないまま記録されます（あとで売値を入れるには、確定の解除が必要です）。\nこのまま確定に進みますか？`)) return;
   const lines = Object.values(staff).map(x => `${tkName(x.email)}さん：${comYen(x.commission)}`).join('\n');
   if (!await showConfirm(`${y}年${m}月分を確定しますか？\n${lines || '（明細なし）'}\n歩合合計：${comYen(total)}\n確定後は、解除するまでこの月の明細を変更できません。`)) return;
   const rec = { closedAt: Date.now(), closedBy: tkMe(), rule, staff };
@@ -24558,7 +24566,7 @@ function comExportExcel(ym) {
   ];
   comAllEntries().filter(e => String(e.date || '').slice(0, 7) === ym)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
-    .forEach(e => aoa.push([e.date, tkName(e.email), e.store, e.model, Number(e.qty) || 0, Number(e.cost) || 0, comCost(e), Number(e.price) || 0, comSales(e), Number(e.expense) || 0, comProfit(e)]));
+    .forEach(e => aoa.push([e.date, tkName(e.email), e.store, e.model, Number(e.qty) || 0, Number(e.cost) || 0, comCost(e), comPending(e) ? '未定' : Number(e.price) || 0, comPending(e) ? '' : comSales(e), Number(e.expense) || 0, comPending(e) ? '' : comProfit(e)]));
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws['!cols'] = [{ wch: 12 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 8 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 14 }];
   const wb = XLSX.utils.book_new();
