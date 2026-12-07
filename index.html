@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07f">
+<meta name="app-build" content="2026-12-07g">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -303,6 +303,11 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .wd-filter .wd-bball-btn { flex-shrink:0; padding:7px 12px; font-size:12.5px; font-weight:700; border:1.5px solid #0e7490; color:#0e7490; background:#fff; border-radius:8px; cursor:pointer; white-space:nowrap; font-family:inherit; }
 .wd-filter .wd-bball-btn.on { background:#0e7490; color:#fff; }
 .wdc-bball { padding:0 6px 6px 30px; }
+.wh-hist-bb { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; padding:3px 0 6px; font-size:11px; color:var(--text-sub); border-bottom:1px solid var(--border); }
+.wh-hist-bb.muted { color:var(--text-muted); }
+.wh-hist-bb .wh-bb-q.top { color:#0f766e; font-weight:700; }
+.wh-hist-bb-btn { padding:6px 12px; border:1px solid #0e7490; color:#0e7490; background:#fff; border-radius:20px; font-size:11.5px; font-weight:700; cursor:pointer; font-family:inherit; }
+.wh-hist-bb-btn.on { background:#0e7490; color:#fff; }
 .wdc-bball .wh-bb { margin-top:0; }
 .wd-sum { font-size:12px; color:var(--text-sub); padding:6px 10px; margin-bottom:4px; background:var(--surface); border-radius:8px; }
 .wd-sum span { font-weight:800; margin-left:10px; }
@@ -5854,6 +5859,36 @@ function wdToggleBbAll() {
   _wdBbAll = !_wdBbAll;
   try { localStorage.setItem('wdBbAll', _wdBbAll ? '1' : '0'); } catch (e) {}
   renderWhDelivItems();
+  try { renderWhDelivHistory(); } catch (e) {}
+}
+// 発行済みの納品書一覧（▼で開いたとき）：まだ請求書を作っていない納品書だけ、各行の下に他社相場を出す
+// 請求書を作った納品書は金額が決まっていて、今の相場を並べると当時の金額と紛らわしいので出さない
+function whHistBbEnabled(slipId) {
+  if (typeof isAdmin === 'function' && !isAdmin()) return false;
+  try { if (findFreeeInvoiceGroupForSlip(slipId)) return false; } catch (e) {}
+  return true;
+}
+function whHistBbHtml(it) {
+  if (!window._buybackPriceRef) {
+    if (!window._whBbLoading) {
+      window._whBbLoading = true;
+      loadBuybackPriceRefIfNeeded().then(() => { window._whBbLoading = false; try { renderWhDelivHistory(); } catch (e) {} });
+    }
+    return '<div class="wh-hist-bb muted">他社相場を読み込み中…</div>';
+  }
+  const hit = whItemBuybackRec({ model: deliverySlipItemModel(it), jan: deliverySlipItemJan(it), productKey: it.productKey });
+  if (!hit || !hit.rec.q || !hit.rec.q.length) return '<div class="wh-hist-bb muted">他社相場：データなし</div>';
+  const q = hit.rec.q, top = q[0][1];
+  const list = _wdBbAll ? q : q.slice(0, 1);
+  const unit = Number(it.unitPrice) || (it.qty ? Math.round((Number(it.amount) || 0) / it.qty) : 0);
+  const diff = unit - top;
+  return `<div class="wh-hist-bb">
+    <span class="wh-bb-lbl">相場${hit.byName ? '<span title="JANコードが一致せず、商品名に型番が含まれるものを表示しています">（名前で一致）</span>' : ''}</span>
+    ${list.map(([name, price], i) => `<span class="wh-bb-q ${i === 0 ? 'top' : ''}">${escapeHtmlMain(name)} ¥${price.toLocaleString('ja-JP')}</span>`).join('')}
+    ${!_wdBbAll && q.length > 1 ? `<span style="color:var(--text-muted)">ほか${q.length - 1}社</span>` : ''}
+    ${_wdBbAll && hit.rec.a ? `<span class="wh-bb-q">Amazon最安 ¥${hit.rec.a.toLocaleString('ja-JP')}</span>` : ''}
+    ${unit ? `<span class="wh-bb-diff ${diff >= 0 ? 'up' : 'down'}">最高値と${diff >= 0 ? '+' : '−'}¥${Math.abs(diff).toLocaleString('ja-JP')}</span>` : ''}
+  </div>`;
 }
 let _whBbNameIndex = null;
 function whItemBuybackRec(it) {
@@ -5935,8 +5970,13 @@ function wdEditorVisible() {
   const c = document.getElementById('wh-deliv-items');
   return !!(c && c.offsetParent && _whDelivItems.length && document.visibilityState !== 'hidden');
 }
+// 発行済みの納品書一覧で、相場を出している納品書が開いているか
+function wdHistBbVisible() {
+  return document.visibilityState !== 'hidden' && [...document.querySelectorAll('.wh-hist-bb')].some(el => el.offsetParent);
+}
 async function wdCheckBbUpdate() {
-  if (_wdBbChecking || !wdEditorVisible() || !window._buybackPriceRef) return;
+  const ed = wdEditorVisible(), hist = wdHistBbVisible();
+  if (_wdBbChecking || !(ed || hist) || !window._buybackPriceRef) return;
   _wdBbChecking = true;
   try {
     const r = await fetch(authedUrl('/buybackImportMeta/lastImportedAt.json'));
@@ -5947,6 +5987,7 @@ async function wdCheckBbUpdate() {
       await loadBuybackPriceRefIfNeeded();
       refreshWhItemBuybackLines();
       wdBbStampRender();
+      if (hist) { try { renderWhDelivHistory(); } catch (e) {} }
       const d = new Date(at);
       showToast(`他社相場を最新のCSV（${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}）に更新しました`);
     }
@@ -7947,11 +7988,13 @@ function renderWhDelivHistory() {
     const matched = matchedItemsBySlip[s.slipId];
     const matchedHtml = matched ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matched.map(it => `${escapeHtmlMain(deliverySlipItemModel(it) || deliverySlipItemName(it) || '')} ${it.qty}個`).join('／')}</div>` : '';
     const isOpen = _whDelivHistoryExpanded.has(s.slipId);
+    // 要望（12/7）：まだ請求書を作っていない納品書は、ここでも他社相場を見たい（商談で金額を決めるため）
+    const showBb = isOpen && whHistBbEnabled(s.slipId);
     const itemsHtml = s.items.map(it => `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px ${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? '6px;' + WH_HIT_BG + 'border-radius:4px' : '0'};border-bottom:1px solid var(--border)">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px ${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? '6px;' + WH_HIT_BG + 'border-radius:4px' : '0'};${showBb && it.type !== 'consign' ? '' : 'border-bottom:1px solid var(--border)'}">
         <span style="flex:1;min-width:0;overflow-wrap:break-word;word-break:break-all;font-size:12.5px;color:var(--text)">${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</span>
         <span style="flex-shrink:0;font-size:12px;color:var(--text-muted)">${it.qty}個${it.type !== 'consign' ? `／¥${(it.amount||0).toLocaleString('ja-JP')}` : ''}</span>
-      </div>`).join('');
+      </div>${showBb && it.type !== 'consign' ? whHistBbHtml(it) : ''}`).join('');
     return `
     <div class="wh-deliv-row ${_whDelivSideSlipId === s.slipId ? 'sel' : ''}" style="border-bottom:1px solid var(--border);font-size:13px">
       <div class="wh-deliv-row-grid" onclick="toggleWhDelivHistoryRow('${s.slipId}')">
@@ -7965,7 +8008,8 @@ function renderWhDelivHistory() {
       </div>
       <div class="accordion-body${isOpen ? ' open' : ''}" style="padding:0 0 10px">
         ${itemsHtml}
-        <div style="margin-top:8px">
+        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          ${showBb ? `<button type="button" onclick="event.stopPropagation();wdToggleBbAll()" class="wh-hist-bb-btn${_wdBbAll ? ' on' : ''}">${_wdBbAll ? '✓ 他社相場をすべて表示中' : '📊 他社相場をすべて表示'}</button><span style="font-size:11px;color:var(--text-muted)">${wdBbStampText()}</span>` : ''}
           <button type="button" onclick="event.stopPropagation();showDeliverySlipPreview('${s.slipId}')" style="padding:6px 12px;background:var(--surface);border:1px solid var(--border);border-radius:20px;font-size:11.5px;color:var(--text);cursor:pointer">🔍 詳しく見る（印刷・編集・取消）</button>
         </div>
       </div>
