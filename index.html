@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07h">
+<meta name="app-build" content="2026-12-07i">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -23986,6 +23986,12 @@ function isAfterTaskSaved(title, assignee) {
 #com-root .pos { color:#0f766e; }
 #com-root .com-split { height:8px; border-radius:4px; background:var(--surface); overflow:hidden; min-width:80px; }
 #com-root .com-split i { display:block; height:100%; background:var(--teal); }
+#com-root .com-sug { position:absolute; left:0; top:100%; z-index:50; min-width:280px; max-width:420px; max-height:300px; overflow:auto; background:#fff; border:1.5px solid var(--border); border-radius:8px; box-shadow:0 6px 20px rgba(0,0,0,.12); margin-top:2px; }
+#com-root .com-sug-item { padding:7px 10px; cursor:pointer; border-bottom:1px solid var(--border); font-weight:400; }
+#com-root .com-sug-item:last-child { border-bottom:none; }
+#com-root .com-sug-item.on, #com-root .com-sug-item:hover { background:#f0faf9; }
+#com-root .com-sug-model { font-size:13px; font-weight:700; color:var(--text); }
+#com-root .com-sug-sub { font-size:11px; color:var(--text-muted); margin-top:1px; }
 #com-root .com-form { display:grid; grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); gap:8px; align-items:end; }
 #com-root label { display:flex; flex-direction:column; gap:3px; font-size:11px; color:var(--text-muted); font-weight:700; }
 #com-root .com-methods { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
@@ -24238,7 +24244,7 @@ function renderCommission() {
       <label>氏名<select id="com-f-staff">${staffEmails.map(e => `<option value="${comEsc(e)}" ${selStaff === e ? 'selected' : ''}>${comEsc(tkName(e))}</option>`).join('')}</select></label>
       <label>日付<input id="com-f-date" type="date" required value="${v('date', today)}"></label>
       <label>店舗名<input id="com-f-store" list="com-store-list" required value="${v('store', '')}"></label>
-      <label>型番<input id="com-f-model" required value="${v('model', '')}"></label>
+      <label style="position:relative">型番<input id="com-f-model" required value="${v('model', '')}" oninput="comModelSuggest()" onfocus="comModelSuggest()" onkeydown="comModelKey(event)" onblur="setTimeout(comModelSuggestClose,150)"><div id="com-model-sug" class="com-sug" style="display:none"></div></label>
       <label>数量<input id="com-f-qty" type="number" min="1" required value="${v('qty', 1)}" oninput="comPreview()"></label>
       <label>仕入単価（円）<input id="com-f-cost" type="number" min="0" required value="${v('cost', '')}" oninput="comPreview()"></label>
       <label>売単価（円）<input id="com-f-price" type="number" min="0" required value="${v('price', '')}" oninput="comPreview()"></label>
@@ -24384,6 +24390,64 @@ async function comSubmit() {
 }
 // 要望（12/7）：仕入で「亨くん」の印を付けたレシートを、仕入歩合の明細の元として取り込みたい
 // → レシートの日付・店舗・金額を入力欄に入れた状態にする（型番・数量・売単価を足して「追加」）
+// 要望（12/7）：仕入歩合で型番を入れるとき、在庫の画面のように打った文字から候補を出してほしい
+// → 登録済みの商品（在庫）と、今までの歩合の明細で使った型番から、打った文字を含むものを出す
+let _comSug = [], _comSugIdx = -1;
+function comModelCandidates(q) {
+  const n = normalizeModelStr(q || '');
+  if (!n) return [];
+  const out = [], seen = new Set();
+  const add = (model, sub, rank) => {
+    const k = normalizeModelStr(model); if (!k || seen.has(k)) return;
+    const kn = normalizeModelStr(model + ' ' + (sub.name || ''));
+    if (!kn.includes(n)) return;
+    seen.add(k);
+    out.push({ model, ...sub, rank: rank + (k.startsWith(n) ? 0 : 1) });
+  };
+  ((typeof products !== 'undefined' && products) || []).forEach(p => { if (p && p.model) add(p.model, { name: p.name || '', stock: Number(p.stock) || 0, jan: p.jan || '', productKey: p._key, src: 'stock' }, 0); });
+  comAllEntries().slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).forEach(e => { if (e.model) add(e.model, { name: '', lastCost: Number(e.cost) || 0, lastPrice: Number(e.price) || 0, src: 'past' }, 2); });
+  return out.sort((a, b) => a.rank - b.rank || a.model.length - b.model.length).slice(0, 10);
+}
+function comModelSuggest() {
+  const inp = document.getElementById('com-f-model'), box = document.getElementById('com-model-sug');
+  if (!inp || !box) return;
+  _comSug = comModelCandidates(inp.value); _comSugIdx = -1;
+  if (!_comSug.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
+  const past = {};
+  comAllEntries().forEach(e => { const k = normalizeModelStr(e.model || ''); if (k && (!past[k] || String(e.date) > String(past[k].date))) past[k] = e; });
+  box.innerHTML = _comSug.map((c, i) => {
+    const pe = past[normalizeModelStr(c.model)];
+    let bb = '';
+    try { const hit = window._buybackPriceRef && whItemBuybackRec({ model: c.model, jan: c.jan, productKey: c.productKey }); if (hit && hit.rec.q && hit.rec.q[0]) bb = `相場 ${hit.rec.q[0][0]} ¥${hit.rec.q[0][1].toLocaleString('ja-JP')}`; } catch (e) {}
+    const sub = [c.name, c.src === 'stock' ? `在庫${c.stock}個` : '', pe ? `前回 仕入¥${(Number(pe.cost) || 0).toLocaleString('ja-JP')}・売¥${(Number(pe.price) || 0).toLocaleString('ja-JP')}` : '', bb].filter(Boolean).join('・');
+    return `<div class="com-sug-item" data-i="${i}" onmousedown="event.preventDefault();comModelPick(${i})"><div class="com-sug-model">${comEsc(c.model)}</div>${sub ? `<div class="com-sug-sub">${comEsc(sub)}</div>` : ''}</div>`;
+  }).join('');
+  box.style.display = 'block';
+  // 相場データがまだなら読み込んで、候補を出し直す（相場も一緒に見られるように）
+  if (!window._buybackPriceRef && !window._whBbLoading && typeof loadBuybackPriceRefIfNeeded === 'function' && comIsOwner()) {
+    window._whBbLoading = true;
+    loadBuybackPriceRefIfNeeded().then(() => { window._whBbLoading = false; if (document.activeElement === inp) comModelSuggest(); });
+  }
+}
+function comModelSuggestClose() { const box = document.getElementById('com-model-sug'); if (box) box.style.display = 'none'; _comSug = []; _comSugIdx = -1; }
+function comModelPick(i) {
+  const c = _comSug[i]; const inp = document.getElementById('com-f-model'); if (!c || !inp) return;
+  inp.value = c.model;
+  comModelSuggestClose();
+  const next = document.getElementById('com-f-qty'); if (next) next.focus();
+}
+function comModelKey(ev) {
+  const box = document.getElementById('com-model-sug');
+  if (!box || box.style.display === 'none' || !_comSug.length) return;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    _comSugIdx = (_comSugIdx + (ev.key === 'ArrowDown' ? 1 : -1) + _comSug.length) % _comSug.length;
+    box.querySelectorAll('.com-sug-item').forEach((el, i) => el.classList.toggle('on', i === _comSugIdx));
+    const on = box.querySelector('.com-sug-item.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+  } else if (ev.key === 'Enter' && _comSugIdx >= 0) {
+    ev.preventDefault(); comModelPick(_comSugIdx);
+  } else if (ev.key === 'Escape') { comModelSuggestClose(); }
+}
 function comFromPurchase(key) {
   const p = ((window._getPurchases && window._getPurchases()) || []).find(x => x._key === key); if (!p) return;
   const linked = comAllEntries().filter(e => e.purchaseKey === key).reduce((t, e) => t + (Number(e.qty) || 0) * (Number(e.cost) || 0), 0);
