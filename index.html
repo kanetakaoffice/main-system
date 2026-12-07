@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07c">
+<meta name="app-build" content="2026-12-07f">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -300,6 +300,10 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .wd-filter { display:flex; gap:8px; align-items:center; margin:4px 0 6px; }
 .wd-filter input { flex:1; padding:7px 10px; font-size:13px; border:1.5px solid var(--border); border-radius:8px; box-sizing:border-box; }
 .wd-filter span { font-size:11.5px; color:var(--text-muted); white-space:nowrap; }
+.wd-filter .wd-bball-btn { flex-shrink:0; padding:7px 12px; font-size:12.5px; font-weight:700; border:1.5px solid #0e7490; color:#0e7490; background:#fff; border-radius:8px; cursor:pointer; white-space:nowrap; font-family:inherit; }
+.wd-filter .wd-bball-btn.on { background:#0e7490; color:#fff; }
+.wdc-bball { padding:0 6px 6px 30px; }
+.wdc-bball .wh-bb { margin-top:0; }
 .wd-sum { font-size:12px; color:var(--text-sub); padding:6px 10px; margin-bottom:4px; background:var(--surface); border-radius:8px; }
 .wd-sum span { font-weight:800; margin-left:10px; }
 .wd-sum .c { color:#b45309; } .wd-sum .d { color:#b91c1c; } .wd-sum .n { color:#15803d; }
@@ -5734,7 +5738,7 @@ function renderWhDelivItems() {
   empty.style.display = 'none';
   const showLoc = stockLocations.length >= 2;
   const head = `<div class="wd-head"><span style="width:18px"></span><span class="wdc-model">型番</span><span class="wdc-qty">数量</span><span class="wdc-price">単価（円）</span>${showLoc ? '<span class="wdc-loc">出庫元</span>' : ''}<span class="wdc-amt">金額</span><span style="width:52px"></span></div>`;
-  const filter = `<div class="wd-filter"><input type="search" placeholder="🔎 明細の中を型番で絞り込み（例：xr70）" value="${escapeHtmlMain(_whDelivFilter)}" oninput="wdSetFilter(this.value)"><span id="wd-filter-info"></span></div>`;
+  const filter = `<div class="wd-filter"><input type="search" placeholder="🔎 明細の中を型番で絞り込み（例：xr70）" value="${escapeHtmlMain(_whDelivFilter)}" oninput="wdSetFilter(this.value)"><span id="wd-filter-info"></span><span id="wd-bb-stamp">${wdBbStampText()}</span><button type="button" class="wd-bball-btn${_wdBbAll ? ' on' : ''}" onclick="wdToggleBbAll()" title="すべての行の他社相場（全社）を表示します">${_wdBbAll ? '✓ 他社相場を表示中' : '📊 他社相場をすべて表示'}</button></div>`;
   const rows = _whDelivItems.map((it, idx) => {
     if (it._uid == null) it._uid = _whDelivItemUidSeq++;
     const ch = chs && chs.byKey[wdKey(it)];
@@ -5780,7 +5784,7 @@ function renderWhDelivItems() {
         <div id="wh-item-bb-${idx}">${whItemBuybackHtml(it, idx)}</div>
         ${whItemNoteHtml(it, idx)}
         ${(!it._consignMarked && !it._carryMarked && it._splitFrom != null) ? whItemDamageSectionHtml(it, idx) : ''}
-      </div>` : `<div id="wh-item-bb-${idx}" style="display:none"></div>`}
+      </div>` : _wdBbAll ? `<div class="wdc-bball" id="wh-item-bb-${idx}">${whItemBuybackHtml(it, idx)}</div>` : `<div id="wh-item-bb-${idx}" style="display:none"></div>`}
     </div>`;
   }).join('');
   container.innerHTML = `<div id="wd-summary">${wdSummaryHtml(chs)}</div>${filter}${head}${rows}<div id="wd-deleted">${wdDeletedHtml(chs)}</div>`;
@@ -5790,7 +5794,7 @@ function renderWhDelivItems() {
   setupWhDelivDrag(container);
   if (!window._buybackPriceRef && !window._whBbLoading) {
     window._whBbLoading = true;
-    loadBuybackPriceRefIfNeeded().then(() => { window._whBbLoading = false; refreshWhItemBuybackLines(); });
+    loadBuybackPriceRefIfNeeded().then(() => { window._whBbLoading = false; refreshWhItemBuybackLines(); wdBbStampRender(); });
   }
 }
 
@@ -5844,6 +5848,13 @@ function wdClosePop() { const el = document.getElementById('wd-pop'); if (el) el
 // 明細の商品のJANコード（なければ登録済み商品から型番で探したJAN）で照会し、見つからない場合は
 // 買取スキャナーの商品名に型番が含まれるものを探す。上位3社を表示し、「すべて」で全社を開く。
 let _whBbOpen = new Set();
+// 要望（12/7）：商談で他社相場を見るとき、1行ずつ「⋯」を開くのが大変 → ボタン1つで全行の相場（全社）を出す
+let _wdBbAll = (() => { try { return localStorage.getItem('wdBbAll') === '1'; } catch (e) { return false; } })();
+function wdToggleBbAll() {
+  _wdBbAll = !_wdBbAll;
+  try { localStorage.setItem('wdBbAll', _wdBbAll ? '1' : '0'); } catch (e) {}
+  renderWhDelivItems();
+}
 let _whBbNameIndex = null;
 function whItemBuybackRec(it) {
   const data = window._buybackPriceRef;
@@ -5900,14 +5911,14 @@ function whItemBuybackHtml(it, idx) {
   if (!hit || !hit.rec.q || !hit.rec.q.length) return '<div class="wh-bb muted">他社相場：データなし</div>';
   const q = hit.rec.q;
   const top = q[0][1];
-  const open = _whBbOpen.has(it._uid);
+  const open = _wdBbAll || _whBbOpen.has(it._uid);
   const list = open ? q : q.slice(0, 3);
   const diff = (it.unitPrice || 0) - top;
   const diffHtml = it.unitPrice ? `<span class="wh-bb-diff ${diff >= 0 ? 'up' : 'down'}">入力単価 ¥${it.unitPrice.toLocaleString('ja-JP')}（最高値と${diff >= 0 ? '+' : '−'}¥${Math.abs(diff).toLocaleString('ja-JP')}）</span>` : '';
   return `<div class="wh-bb">
     <span class="wh-bb-lbl">他社相場${hit.byName ? '<span title="JANコードが一致せず、商品名に型番が含まれるものを表示しています">（名前で一致）</span>' : ''}</span>
     ${list.map(([name, price], i) => `<span class="wh-bb-q ${i === 0 ? 'top' : ''}">${escapeHtmlMain(name)} ¥${price.toLocaleString('ja-JP')}</span>`).join('')}
-    ${q.length > 3 ? `<span class="wh-bb-more" onclick="toggleWhItemBuyback(${it._uid})">${open ? '閉じる' : `すべて（${q.length}社）`}</span>` : ''}
+    ${q.length > 3 && !_wdBbAll ? `<span class="wh-bb-more" onclick="toggleWhItemBuyback(${it._uid})">${open ? '閉じる' : `すべて（${q.length}社）`}</span>` : ''}
     ${hit.rec.a ? `<span class="wh-bb-q">Amazon最安 ¥${hit.rec.a.toLocaleString('ja-JP')}</span>` : ''}
     ${diffHtml}
   </div>`;
@@ -5916,6 +5927,43 @@ function toggleWhItemBuyback(uid) {
   if (_whBbOpen.has(uid)) _whBbOpen.delete(uid); else _whBbOpen.add(uid);
   refreshWhItemBuybackLines();
 }
+// 要望（12/7）：納品書の編集で他社相場を見ているときにCSVが更新されたら、編集画面でも新しい相場にしてほしい
+// → 編集画面が開いている間、1分ごと（とアプリに戻ってきたとき）に「最後にCSVを取り込んだ日時」だけを軽く確認し、
+//   変わっていたら相場を読み直して、相場の行だけを描き直す（入力中の欄はそのまま）
+let _wdBbChecking = false;
+function wdEditorVisible() {
+  const c = document.getElementById('wh-deliv-items');
+  return !!(c && c.offsetParent && _whDelivItems.length && document.visibilityState !== 'hidden');
+}
+async function wdCheckBbUpdate() {
+  if (_wdBbChecking || !wdEditorVisible() || !window._buybackPriceRef) return;
+  _wdBbChecking = true;
+  try {
+    const r = await fetch(authedUrl('/buybackImportMeta/lastImportedAt.json'));
+    const at = Number(await r.json()) || 0;
+    if (at && at !== (window._buybackPriceRefStamp || 0)) {
+      window._buybackPriceRef = null;
+      _whBbNameIndex = null;
+      await loadBuybackPriceRefIfNeeded();
+      refreshWhItemBuybackLines();
+      wdBbStampRender();
+      const d = new Date(at);
+      showToast(`他社相場を最新のCSV（${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}）に更新しました`);
+    }
+  } catch (e) { /* 通信できないときは次の確認で */ }
+  _wdBbChecking = false;
+}
+setInterval(wdCheckBbUpdate, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(wdCheckBbUpdate, 500); });
+window.addEventListener('focus', () => setTimeout(wdCheckBbUpdate, 500));
+// 今の相場がいつのCSVかを、ボタンの横に小さく出す
+function wdBbStampText() {
+  const at = window._buybackPriceRefStamp;
+  if (!window._buybackPriceRef || !at) return '';
+  const d = new Date(at);
+  return `相場 ${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} のCSV`;
+}
+function wdBbStampRender() { const el = document.getElementById('wd-bb-stamp'); if (el) el.textContent = wdBbStampText(); }
 // 入力中の欄のフォーカスを外さないよう、明細全体ではなく相場の行だけを描き直す
 function refreshWhItemBuybackLines(onlyIdx) {
   _whDelivItems.forEach((it, idx) => {
@@ -10840,9 +10888,14 @@ function handleBuybackQuickCsvSelected(event) {
 async function loadBuybackPriceRefIfNeeded() {
   if (window._buybackPriceRef) return window._buybackPriceRef;
   try {
-    const res = await fetch(authedUrl('/buybackPriceRef.json'));
+    // どの時点のCSVを読んだかも覚えておく（納品明細の編集中に、新しいCSVが入ったら読み直すため）
+    const [res, meta] = await Promise.all([
+      fetch(authedUrl('/buybackPriceRef.json')),
+      fetch(authedUrl('/buybackImportMeta/lastImportedAt.json')).then(r => r.json()).catch(() => null)
+    ]);
     const data = await res.json();
     window._buybackPriceRef = data || {};
+    window._buybackPriceRefStamp = Number(meta) || 0;
   } catch (e) {
     console.error('買取価格データの取得に失敗', e);
     window._buybackPriceRef = {};
@@ -14461,6 +14514,7 @@ function renderList() {
               <div id="view_${rid}" style="padding:10px 14px;display:flex;justify-content:space-between;align-items:center;gap:10px">
                 <div style="min-width:0;flex:1">
                   <div style="font-size:11px;color:var(--text-muted)">${fmtDate(p.date)}</div>
+                  ${p.buyer?(()=>{const it=purItemsText(p);return `<div style="font-size:12px;color:var(--text-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">担当 ${escapeHtmlMain(purBuyerLabel(p.buyer))}${it?`・<span style="${it==='商品未入力'?'color:#b45309':''}">${escapeHtmlMain(it)}</span>`:''}</div>`;})():''}
                   ${p.note?`<div style="font-size:12.5px;color:var(--text-sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.note}</div>`:''}
                 </div>
                 <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
@@ -20240,10 +20294,43 @@ function bzGroupKeyFn(kind) {
 function bzGroupTitle(kind) {
   return { trip: '申請者別', expense: '用途別', purchase: '仕入先別', sales: '卸先別' }[kind];
 }
+// 要望（12/7）：亨くんの仕入は、何を仕入れたか（型番・台数）も仕入の一覧で見たい
+// → 入力は仕入歩合の明細だけ。明細の purchaseKey（どのレシートの分か）から、レシートの行に型番を出す
+// 仕入歩合の明細を読めるのは代表（歩合の管理者）と本人だけなので、それ以外の人には表示しない
+let _purComRaw = null, _purComLoading = false;
+function purComEntriesRaw() {
+  if (typeof COM !== 'undefined' && COM.loaded) return COM.entries || {};
+  return _purComRaw;
+}
+async function purComEnsure() {
+  if (_purComRaw || _purComLoading || (typeof COM !== 'undefined' && COM.loaded)) return;
+  let me = ''; try { me = tkMe(); } catch (e) {}
+  if (!me) return;
+  const owner = typeof comIsOwner === 'function' && comIsOwner();
+  const staff = purBuyerList().some(b => b.id && b.id.toLowerCase() === String(me).toLowerCase());
+  if (!owner && !staff) return;
+  _purComLoading = true;
+  try {
+    _purComRaw = owner ? (await tkReq('commission/entries')) || {} : { [tkKey(me)]: (await tkReq('commission/entries/' + tkKey(me))) || {} };
+  } catch (e) { _purComRaw = null; _purComLoading = false; return; }
+  _purComLoading = false;
+  try { if (typeof renderList === 'function') renderList(); } catch (e) {}
+  try { renderBzFormSide('purchase'); } catch (e) {}
+}
+// 仕入担当が付いたレシートの「型番 ×台数」。読めないときは ''、明細がまだなら「商品未入力」
+function purItemsText(p) {
+  if (!p || !p.buyer) return '';
+  const raw = purComEntriesRaw();
+  if (!raw) { purComEnsure(); return ''; }
+  const es = [];
+  Object.values(raw).forEach(list => Object.values(list || {}).forEach(e => { if (e && e.purchaseKey === p._key) es.push(e); }));
+  if (!es.length) return '商品未入力';
+  return es.map(e => `${e.model || '?'} ×${Number(e.qty) || 0}`).join('、');
+}
 function bzRowText(kind, a) {
   if (kind === 'trip') return { title: `${a.name || ''} → ${a.dest || ''}`, sub: a.purpose || '' };
   if (kind === 'expense') return { title: a.payee || '', sub: [a.category, a.note].filter(Boolean).join('・') };
-  if (kind === 'purchase') return { title: a.supplier || '', sub: [a.buyer ? '担当 ' + purBuyerLabel(a.buyer) : '', a.note].filter(Boolean).join('・') };
+  if (kind === 'purchase') return { title: a.supplier || '', sub: [a.buyer ? '担当 ' + purBuyerLabel(a.buyer) : '', purItemsText(a), a.note].filter(Boolean).join('・') };
   const short = a.salesType === '国外（インボイス）' ? '国外' : '国内';
   const pay = a.payStatus === '入金済み' ? '入金済み' : '未入金';
   return { title: a.client || '', sub: [short, pay, a.due ? '期日 ' + bzMD(a.due) : '', a.note].filter(Boolean).join('・') };
