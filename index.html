@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-07j">
+<meta name="app-build" content="2026-12-08a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -17629,7 +17629,22 @@ function showToast(msg) {
 // 新しいService Workerが見つかったらすぐに有効化を待たずに引き継がせ（skipWaiting相当は
 // sw.js側の対応が必要だが、こちら側でも）、実際に制御が新しいものに切り替わったタイミングで
 // 一度だけ自動的に再読み込みして、最新のHTML・CSSが確実に反映されるようにする。
+// 不具合（12/8）：パソコンでログイン画面が何度も読み込み直されて（点滅して）ログインできなくなった。
+// ブラウザがService Workerを毎回入れ直す状態になると、「入れ替わった→読み込み直す」が止まらなくなるため、
+// ①このページを開いた時点でService Workerがまだ無かった（初めて入った）ときは読み込み直さない
+// ②読み込み直しは30秒に1回まで（続けて起きたら、そのまま使い続ける）
+// の2つの歯止めを付けた
 if ('serviceWorker' in navigator) {
+  const _swHadController = !!navigator.serviceWorker.controller;
+  const swReloadOnce = () => {
+    if (!_swHadController) return;
+    try {
+      const last = Number(sessionStorage.getItem('swReloadAt')) || 0;
+      if (Date.now() - last < 30000) return;
+      sessionStorage.setItem('swReloadAt', String(Date.now()));
+    } catch (e) { return; }
+    window.location.reload();
+  };
   navigator.serviceWorker.register('./sw.js').then(reg => {
     // このページを開くたびに、新しいsw.js・キャッシュがないか確認しにいく
     reg.update().catch(()=>{});
@@ -17637,9 +17652,7 @@ if ('serviceWorker' in navigator) {
       const newWorker = reg.installing;
       if (!newWorker) return;
       newWorker.addEventListener('statechange', () => {
-        if (newWorker.state === 'activated' && navigator.serviceWorker.controller) {
-          window.location.reload();
-        }
+        if (newWorker.state === 'activated' && navigator.serviceWorker.controller) swReloadOnce();
       });
     });
   }).catch(()=>{});
@@ -17647,7 +17660,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (_swControllerRefreshed) return;
     _swControllerRefreshed = true;
-    window.location.reload();
+    swReloadOnce();
   });
 }
 
