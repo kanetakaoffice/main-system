@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-09b">
+<meta name="app-build" content="2026-12-09d">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -2471,7 +2471,8 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
        「現在預けている商品」はその下に続けて常に見えるようにした。ボタンを押すとその場で
        開閉するだけなので、開くときも閉じるときもページの自動スクロールは発生しない
        （toggleWhConsignCreateSection参照） -->
-  <div id="wh-consign-create-toggle-row" style="display:flex;justify-content:flex-end;margin-bottom:14px">
+  <!-- 要望（12/9）：商品を持っていくときは必ず納品書を作るので、委託リストの「＋ 新規作成」（納品書なしの委託の記録）は使わない → 出さない -->
+  <div id="wh-consign-create-toggle-row" style="display:none;justify-content:flex-end;margin-bottom:14px">
     <button type="button" id="wh-consign-create-toggle-btn" class="btn btn-gold" onclick="toggleWhConsignCreateSection()" style="padding:10px 18px;font-size:13px">＋ 新規作成</button>
   </div>
 
@@ -2809,13 +2810,15 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
 <!-- 預かり商品の編集モーダル（数量の変更に加えて、納品書作成と同じ感覚で別の商品もその場で追加できる） -->
 <div id="wh-consign-edit-modal" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.4);align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)) 16px">
   <div style="background:var(--white);border-radius:16px;padding:20px;width:100%;max-width:400px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.2)">
-    <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">預かりを編集</div>
+    <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">数を直す（入力ミス）</div>
     <div id="wh-consign-edit-desc" style="font-size:12px;color:var(--text-muted);margin-bottom:14px"></div>
     <div class="field">
       <div class="field-label">新しい数量 <span class="req">*</span></div>
       <input type="number" id="wh-consign-edit-qty" placeholder="0" min="1">
-      <div style="font-size:11px;color:var(--text-muted);margin-top:4px">在庫数もあわせて自動で調整されます</div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:4px">在庫数もあわせて自動で調整されます。追加で預けるときは、納品書を作って「委託」の印を付けてください（預けた日が分かれて、経過日数が正しく出ます）</div>
     </div>
+    <!-- 要望（12/9）：追加で預けるのは納品書から行う。ここでの追加は預けた日がずれるため使わない -->
+    <div style="display:none">
     <div class="field-divider" style="margin:16px 0"></div>
     <div class="card-title" style="font-size:13px;margin-bottom:8px">同じ預け先に他の商品も追加</div>
     <div style="font-size:11px;color:var(--text-muted);margin-bottom:8px">スキャン・入力するたびに下のリストへ追加されます</div>
@@ -2829,6 +2832,7 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
     <div id="wh-consign-edit-add-status" style="font-size:12px;margin-top:6px;color:var(--text-muted)"></div>
     <div id="wh-consign-edit-add-list" style="margin-top:8px"></div>
     <div id="wh-consign-edit-add-empty" style="font-size:12px;color:var(--text-muted);padding:8px 0">まだ追加した商品はありません</div>
+    </div>
     <div style="display:flex;gap:10px;margin-top:18px">
       <button onclick="confirmEditConsignQty()" style="flex:1;padding:13px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;border:none;border-radius:var(--radius-sm);font-size:15px;font-weight:700;cursor:pointer">保存する</button>
       <button onclick="closeEditConsignQty()" style="flex:1;padding:13px;background:var(--surface);color:var(--text);border:1.5px solid var(--border);border-radius:var(--radius-sm);font-size:15px;cursor:pointer">キャンセル</button>
@@ -8835,7 +8839,15 @@ function renderWhConsignClientItemsList(idx) {
     // 要望（12/9）：「その他の操作」は何のボタンか分かりづらい → 精算・回収のボタンを常に出す。
     // 数量を編集（記録した数の入力ミスを直す・その場で別の商品を追加で預ける）はめったに使わないので小さな文字リンクにする
     const moreOpen = true;
-    const fixLink = (key) => `<button type="button" onclick="event.stopPropagation();openEditConsignQty('${key}')" style="background:none;border:none;padding:0;font-size:11px;color:var(--text-muted);text-decoration:underline;cursor:pointer;white-space:nowrap">数を直す・追加で預ける</button>`;
+    // 納品書から委託した行は、納品書を編集して直す（納品書・委託・在庫がそろって直る）。
+    // 納品書なしに預けた古い行だけ、ここで数を直す
+    const fixLink = (key) => {
+      const mv = (stockMoves || []).find(x => x._key === key) || {};
+      const linkStyle = 'background:none;border:none;padding:0;font-size:11px;color:var(--text-muted);text-decoration:underline;cursor:pointer;white-space:nowrap';
+      return mv.slipId
+        ? `<button type="button" onclick="event.stopPropagation();consignOpenSlipEdit('${mv.slipId}')" style="${linkStyle}">納品書を開いて直す</button>`
+        : `<button type="button" onclick="event.stopPropagation();openEditConsignQty('${key}')" style="${linkStyle}">数を直す（入力ミス）</button>`;
+    };
     const moreLink = `<button type="button" onclick="event.stopPropagation();toggleWhConsignMore(${idx}, '${g.gk}')" style="background:none;border:none;padding:0;margin-top:8px;font-size:11.5px;color:var(--text-muted);text-decoration:underline;cursor:pointer">${moreOpen ? '▲ その他の操作を閉じる' : '▼ その他の操作（アプリ以外で連絡を受けた・数を直す）'}</button>`;
     let detail = '';
     if (isOpen) {
@@ -8900,6 +8912,11 @@ function toggleWhConsignMore(idx, gk) {
 }
 
 // まとめた行の「まとめて返却」：その型番の預け中をすべて在庫に戻す（それぞれ預けた事務所へ）
+// 委託リストから、その委託の元になった納品書の編集画面を開く
+function consignOpenSlipEdit(slipId) {
+  switchWhTab('deliv');
+  setTimeout(() => editDeliverySlip(slipId), 80);
+}
 function returnConsignGroup(keysArg) {
   openReturnConsign(String(keysArg).split(','));
 }
