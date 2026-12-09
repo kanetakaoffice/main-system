@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-08a">
+<meta name="app-build" content="2026-12-09a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -306,6 +306,7 @@ html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Hira
 .wh-hist-bb { display:flex; flex-wrap:wrap; align-items:center; gap:3px 8px; padding:3px 0 6px; font-size:11px; color:var(--text-sub); border-bottom:1px solid var(--border); }
 .wh-hist-bb.muted { color:var(--text-muted); }
 .wh-side-bb-tr td { padding-top:0 !important; }
+.wh-consign-after { display:flex; flex-wrap:wrap; gap:2px 6px; font-size:11.5px; padding:2px 0 6px; }
 .wh-deliv-side-table tr:has(+ .wh-side-bb-tr) td { border-bottom:none; }
 .wh-side-bb-tr .wh-hist-bb { border-bottom:none; padding:0 0 2px; }
 .wh-hist-bb .wh-bb-q.top { color:#0f766e; font-weight:700; }
@@ -2713,6 +2714,31 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
 </div>
 
 <!-- 預かり商品の精算モーダル -->
+<!-- 要望（12/9）：委託した商品が回収になったとき、回収日・個数・メモ（理由など）を記録に残したい -->
+<div id="wh-return-modal" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.4);align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)) 16px">
+  <div style="background:var(--white);border-radius:16px;padding:20px;width:100%;max-width:340px;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.2)">
+    <div style="font-size:15px;font-weight:700;color:var(--text);margin-bottom:6px">回収（在庫に戻す）</div>
+    <div id="wh-return-desc" style="font-size:12px;color:var(--text-muted);margin-bottom:14px"></div>
+    <div class="field">
+      <div class="field-label">回収した個数 <span class="req">*</span></div>
+      <input type="number" id="wh-return-qty" min="1">
+      <div id="wh-return-qty-hint" style="font-size:11px;color:var(--text-muted);margin-top:4px"></div>
+    </div>
+    <div class="field" style="padding-top:16px">
+      <div class="field-label">回収した日 <span class="req">*</span></div>
+      <input type="date" id="wh-return-date">
+    </div>
+    <div class="field" style="padding-top:16px">
+      <div class="field-label">メモ</div>
+      <textarea id="wh-return-memo" rows="3" placeholder="例：売れ行きが悪いため回収／商談で引き取り" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:var(--radius-sm);font-size:14px;font-family:inherit;resize:vertical"></textarea>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:18px">
+      <button onclick="confirmReturnConsign()" style="flex:1;padding:13px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;border:none;border-radius:var(--radius-sm);font-size:15px;font-weight:700;cursor:pointer">回収する</button>
+      <button onclick="closeReturnConsign()" style="flex:1;padding:13px;background:var(--surface);color:var(--text);border:1.5px solid var(--border);border-radius:var(--radius-sm);font-size:15px;cursor:pointer">キャンセル</button>
+    </div>
+  </div>
+</div>
+
 <div id="wh-settle-modal" style="display:none;position:fixed;inset:0;z-index:600;background:rgba(0,0,0,0.4);align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)) 16px">
   <!-- 要望：「確認して精算するを押して確定価格や原価を入力する画面のところがスクロール
        できないので、できるようにしてください」への対応。原価欄が追加されたことで画面の
@@ -6789,6 +6815,38 @@ function compareDeliverySlipItemOrder(a, b) {
   return aKey - bKey;
 }
 
+// 委託の一部だけを回収したときは、回収した分を別の記録（splitFrom＝元の記録）に切り分けている。
+// 納品書の上では「その日に委託で渡した個数」のまま1行で見せたいので、元の行にまとめ直す。
+// まとめた行には、内訳（_parts：元の記録と切り分けた記録）を持たせておく
+function mergeConsignSplits(moves) {
+  const byKey = {}; (moves || []).forEach(m => { byKey[m._key] = m; });
+  const isChild = m => m.type === 'consign' && m.splitFrom && byKey[m.splitFrom];
+  const kids = {};
+  (moves || []).forEach(m => { if (isChild(m)) (kids[m.splitFrom] = kids[m.splitFrom] || []).push(m); });
+  const out = [];
+  (moves || []).forEach(m => {
+    if (isChild(m)) return;
+    const ks = kids[m._key];
+    if (!ks) { out.push(m); return; }
+    out.push({ ...m, qty: (m.qty || 0) + ks.reduce((t, k) => t + (k.qty || 0), 0), _parts: [m, ...ks] });
+  });
+  return out;
+}
+// 要望（12/9）：委託した商品のその後（回収・精算）を、発行済みの納品書の明細で見たい
+// 例）「回収 12/8 4個（売れ行きが悪いため回収）／預け中 6個」。印刷する納品書には載せない
+function consignAfterNoteHtml(it) {
+  if (!it || it.type !== 'consign') return '';
+  const parts = it._parts || [it];
+  if (parts.every(p => p.status === 'holding')) return '';
+  const md = d => { if (!d) return ''; const x = typeof d === 'number' ? new Date(d) : new Date(String(d).slice(0, 10) + 'T00:00:00'); return `${x.getMonth() + 1}/${x.getDate()}`; };
+  const segs = parts.slice().sort((a, b) => (a.status === 'holding') - (b.status === 'holding')).map(p => {
+    if (p.status === 'returned') return `<span style="color:#b45309;font-weight:700">↩ 回収 ${md(p.returnDate || p.returnedAt)} ${p.qty}個</span>${p.returnMemo ? `<span style="color:var(--text-sub)">（${escapeHtmlMain(p.returnMemo)}）</span>` : ''}`;
+    if (p.status === 'settled') return `<span style="color:#0f766e;font-weight:700">✓ 精算 ${md(p.settledDate || p.settledAt)} ${p.qty}個</span>`;
+    return `<span style="color:var(--text-muted)">預け中 ${p.qty}個</span>`;
+  });
+  return `<div class="wh-consign-after">${segs.join('<span style="color:var(--text-muted)">／</span>')}</div>`;
+}
+
 // 発行済みの納品書について、保存されている出庫記録から取引先・日付・明細を再構成する
 // （印刷・PDF保存のどちらからも同じ内容を使えるよう共通化）
 // 通常のtype:'out'出庫記録に加え、委託の印付きで発行された行（type:'consign'で
@@ -6798,7 +6856,7 @@ function compareDeliverySlipItemOrder(a, b) {
 // どう処理されても変わらない、その時点のスナップショットとして扱う）。
 function buildDeliverySlipDataFromSlipId(slipId) {
   const outMoves = (stockMoves || []).filter(m => m.slipId === slipId && m.type === 'out');
-  const consignMoves = (stockMoves || []).filter(m => m.slipId === slipId && m.type === 'consign');
+  const consignMoves = mergeConsignSplits((stockMoves || []).filter(m => m.slipId === slipId && m.type === 'consign'));
   const moves = outMoves.concat(consignMoves).sort(compareDeliverySlipItemOrder);
   if (!moves.length) return null;
   const items = moves.map(m => ({
@@ -7858,7 +7916,7 @@ function renderWhDelivHistory() {
   const bySlip = {};
   outMoves.concat(consignNoteMoves).forEach(m => { (bySlip[m.slipId] = bySlip[m.slipId] || []).push(m); });
   let slips = Object.keys(bySlip).map(slipId => {
-    const items = bySlip[slipId].slice().sort(compareDeliverySlipItemOrder);
+    const items = mergeConsignSplits(bySlip[slipId]).sort(compareDeliverySlipItemOrder);
     const first = items[0];
     return {
       slipId,
@@ -7997,7 +8055,7 @@ function renderWhDelivHistory() {
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px ${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? '6px;' + WH_HIT_BG + 'border-radius:4px' : '0'};${showBb && it.type !== 'consign' ? '' : 'border-bottom:1px solid var(--border)'}">
         <span style="flex:1;min-width:0;overflow-wrap:break-word;word-break:break-all;font-size:12.5px;color:var(--text)">${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</span>
         <span style="flex-shrink:0;font-size:12px;color:var(--text-muted)">${it.qty}個${it.type !== 'consign' ? `／¥${(it.amount||0).toLocaleString('ja-JP')}` : ''}</span>
-      </div>${showBb && it.type !== 'consign' ? whHistBbHtml(it) : ''}`).join('');
+      </div>${showBb && it.type !== 'consign' ? whHistBbHtml(it) : ''}${consignAfterNoteHtml(it)}`).join('');
     return `
     <div class="wh-deliv-row ${_whDelivSideSlipId === s.slipId ? 'sel' : ''}" style="border-bottom:1px solid var(--border);font-size:13px">
       <div class="wh-deliv-row-grid" onclick="toggleWhDelivHistoryRow('${s.slipId}')">
@@ -8079,7 +8137,7 @@ function renderWhDelivSidePanel(slip) {
   const itemsTable = `<table class="wh-deliv-side-table"><thead><tr><th>型番</th><th>数量</th><th>単価</th><th>金額</th></tr></thead><tbody>${slip.items.map(it => `
       <tr${whDelivItemHit(deliverySlipItemModel(it) || deliverySlipItemName(it)) ? ` style="${WH_HIT_BG}"` : ''}><td>${escapeHtmlMain(deliverySlipItemDisplayLabel(it))}${it.type === 'consign' ? ' <span style="color:var(--teal);font-weight:700">📦委託</span>' : ''}</td>
       <td class="n">${it.qty}</td><td class="n">${it.type !== 'consign' && it.qty ? '¥' + Math.round((it.amount || 0) / it.qty).toLocaleString('ja-JP') : ''}</td>
-      <td class="n">${it.type !== 'consign' ? '¥' + (it.amount || 0).toLocaleString('ja-JP') : '—'}</td></tr>${bbOn && it.type !== 'consign' ? `<tr class="wh-side-bb-tr"><td colspan="4">${whHistBbHtml(it)}</td></tr>` : ''}`).join('')}</tbody>
+      <td class="n">${it.type !== 'consign' ? '¥' + (it.amount || 0).toLocaleString('ja-JP') : '—'}</td></tr>${bbOn && it.type !== 'consign' ? `<tr class="wh-side-bb-tr"><td colspan="4">${whHistBbHtml(it)}</td></tr>` : ''}${consignAfterNoteHtml(it) ? `<tr class="wh-side-bb-tr"><td colspan="4">${consignAfterNoteHtml(it)}</td></tr>` : ''}`).join('')}</tbody>
       <tfoot><tr><td>合計</td><td class="n">${slip.itemQty}</td><td></td><td class="n">¥${slip.total.toLocaleString('ja-JP')}</td></tr></tfoot></table>
       ${bbOn ? `<div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button type="button" onclick="wdToggleBbAll()" class="wh-hist-bb-btn${_wdBbAll ? ' on' : ''}">${_wdBbAll ? '✓ 他社相場をすべて表示中' : '📊 他社相場をすべて表示'}</button><span style="font-size:11px;color:var(--text-muted)">${wdBbStampText()}</span></div>` : ''}`;
   side.innerHTML = `<div class="card" style="margin-bottom:0">
@@ -8786,7 +8844,7 @@ function renderWhConsignClientItemsList(idx) {
           </div>
           ${moreLink}
           ${moreOpen ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            ${btn('精算（売れた）', `openSettleConsign('${m._key}')`, '0 1 auto')}${btn('返却（在庫に戻す）', `returnConsign('${m._key}')`, '0 1 auto')}${btn('数量を編集', `openEditConsignQty('${m._key}')`, '0 1 auto')}
+            ${btn('精算（売れた）', `openSettleConsign('${m._key}')`, '0 1 auto')}${btn('回収（在庫に戻す）', `returnConsign('${m._key}')`, '0 1 auto')}${btn('数量を編集', `openEditConsignQty('${m._key}')`, '0 1 auto')}
           </div>` : ''}`;
       } else {
         const lines = items.map(m => `
@@ -8794,14 +8852,14 @@ function renderWhConsignClientItemsList(idx) {
             <span style="min-width:120px;color:var(--text)">${isConsignNew(m) ? `<span class="wh-new-tag" style="margin:0 6px 0 0">NEW ${consignAddedDayLabel(m.createdAt)}</span>` : ''}${fmtDateJP(m.date)}に預けた分${caElapsedText(m)}　<b>${m.qty}個</b>${m.memo ? `<span style="color:var(--text-muted)">／${escapeHtmlMain(m.memo)}</span>` : ''}${m.slipNo ? `<span style="color:#0f766e">／納品書 No.${escapeHtmlMain(m.slipNo)} から</span>` : ''}</span>
             ${costInput(m)}
             ${moreOpen ? `<span style="display:flex;gap:6px;margin-left:auto">
-              ${btn('精算', `openSettleConsign('${m._key}')`)}${btn('返却', `returnConsign('${m._key}')`)}${btn('数量を編集', `openEditConsignQty('${m._key}')`)}
+              ${btn('精算', `openSettleConsign('${m._key}')`)}${btn('回収', `returnConsign('${m._key}')`)}${btn('数量を編集', `openEditConsignQty('${m._key}')`)}
             </span>` : ''}
           </div>`).join('');
         detail = `
           ${lines}
           ${moreLink}
           ${moreOpen ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-            ${btn(`まとめて精算（${g.qty}個まで）`, `openSettleConsignGroup('${keysArg}')`, '0 1 auto')}${btn('まとめて返却', `returnConsignGroup('${keysArg}')`, '0 1 auto')}
+            ${btn(`まとめて精算（${g.qty}個まで）`, `openSettleConsignGroup('${keysArg}')`, '0 1 auto')}${btn('まとめて回収', `returnConsignGroup('${keysArg}')`, '0 1 auto')}
           </div>
           <div style="font-size:11px;color:var(--text-muted);margin-top:4px">まとめて精算・返却は、古く預けた分から順に数を減らします。日付ごとに操作する場合は上の内訳のボタンを使ってください。</div>` : ''}`;
       }
@@ -8841,21 +8899,7 @@ function toggleWhConsignMore(idx, gk) {
 
 // まとめた行の「まとめて返却」：その型番の預け中をすべて在庫に戻す（それぞれ預けた事務所へ）
 function returnConsignGroup(keysArg) {
-  const moves = String(keysArg).split(',').map(k => (stockMoves || []).find(x => x._key === k)).filter(m => m && m.status === 'holding');
-  if (!moves.length) return;
-  const total = moves.reduce((s, m) => s + (m.qty || 0), 0);
-  showConfirm(`${consignItemModelLive(moves[0])}の${total}個をすべて在庫に戻しますか？\n（一部だけ戻す場合は、内訳から日付ごとに操作してください）`).then(async ok => {
-    if (!ok) return;
-    try {
-      for (const m of moves) {
-        await applyStockDeltaAtLoc(m.productKey, m.loc, m.qty);
-        await fetch(authedUrl('/stockMoves/' + m._key + '.json'), { method: 'PATCH', body: JSON.stringify({ status: 'returned', returnedAt: Date.now() }) });
-      }
-      await loadInventory();
-      renderWhConsignList();
-      showToast(`${total}個を在庫に戻しました`);
-    } catch (e) { showToast('処理に失敗しました'); console.error(e); }
-  });
+  openReturnConsign(String(keysArg).split(','));
 }
 
 // まとめた行の「まとめて精算」：精算の画面（数量・売れた日・確定価格・原価）は今までと同じものを使い、
@@ -9171,10 +9215,12 @@ function renderWhConsignHistorySection() {
         ${moreBtn}
       </div>${actions(editAmountLinkHtml(m) + undoLinkHtml(m) + deleteLinkHtml(m))}</div>`;
     }
+    const memoHtml = m.returnMemo ? `<div style="font-size:11.5px;color:var(--text-sub);padding:0 0 6px 2px;white-space:pre-wrap">📝 ${escapeHtmlMain(m.returnMemo)}</div>` : '';
+    const memoLink = `<span onclick="event.stopPropagation(); editReturnMemo('${m._key}')" style="flex-shrink:0;font-size:11px;color:var(--gold-dark);text-decoration:underline;cursor:pointer">${m.returnMemo ? 'メモを編集' : 'メモを追加'}</span>`;
     return `<div class="wh-hrow-wrap"><div class="wh-hrow">
       <span class="wh-hcells">${cells}</span>
       ${moreBtn}
-    </div>${actions(undoLinkHtml(m) + deleteLinkHtml(m))}</div>`;
+    </div>${memoHtml}${actions(memoLink + undoLinkHtml(m) + deleteLinkHtml(m))}</div>`;
   };
   const renderHistoryStatusSection = (label, color, list, client, status) => {
     if (!list.length) return '';
@@ -9279,7 +9325,7 @@ function renderWhConsignHistorySection() {
         </div>
         <div class="accordion-body${isOpen ? ' open' : ''}" style="margin-top:8px">
           ${renderHistoryStatusSection('精算済み・請求済み', 'var(--success)', items.filter(m => m.status === 'settled' && m.invoicedSlipId), client, 'settled')}
-          ${renderHistoryStatusSection('返却済み', 'var(--text-muted)', items.filter(m => m.status === 'returned'), client, 'returned')}
+          ${renderHistoryStatusSection('回収済み（返却）', 'var(--text-muted)', items.filter(m => m.status === 'returned'), client, 'returned')}
         </div>
       </div>`;
   }).join('');
@@ -9979,22 +10025,73 @@ async function copyPortalPin(pin) {
 
 
 function returnConsign(key) {
-  showConfirm('この商品を在庫に戻しますか？').then(async ok => {
-    if (!ok) return;
-    const m = stockMoves.find(x => x._key === key);
-    if (!m) return;
-    const prod = products.find(p => p._key === m.productKey);
-    const newStock = (prod ? prod.stock : 0) + m.qty;
-    try {
-      await Promise.all([
-        applyStockDeltaAtLoc(m.productKey, m.loc, m.qty),
-        fetch(authedUrl('/stockMoves/' + key + '.json'), { method: 'PATCH', body: JSON.stringify({ status: 'returned', returnedAt: Date.now() }) })
-      ]);
-      await loadInventory();
-      renderWhConsignList();
-      showToast('在庫に戻しました（在庫: ' + newStock + '個）');
-    } catch(e) { showToast('処理に失敗しました'); console.error(e); }
-  });
+  openReturnConsign([key]);
+}
+// 回収の画面：個数（一部だけでもよい）・回収した日・メモを入れて、在庫に戻す。
+// まとめた行から開いたときは、古く預けた分から順に回収した個数を割り当てる
+let _returnTargetKeys = [];
+function openReturnConsign(keys) {
+  const moves = keys.map(k => (stockMoves || []).find(x => x._key === k)).filter(m => m && m.status === 'holding')
+    .sort((a, b) => ((a.date || '').localeCompare(b.date || '')) || ((a.createdAt || 0) - (b.createdAt || 0)));
+  if (!moves.length) return;
+  _returnTargetKeys = moves.map(m => m._key);
+  const total = moves.reduce((t, m) => t + (m.qty || 0), 0);
+  document.getElementById('wh-return-desc').textContent = `${moves[0].client || ''}／${consignItemModelLive(moves[0])}（預けている ${total}個）`;
+  const q = document.getElementById('wh-return-qty'); q.value = total; q.max = total;
+  document.getElementById('wh-return-qty-hint').textContent = moves.length > 1
+    ? `一部だけ回収した場合は個数を減らしてください（古く預けた分から順に回収したことにします）`
+    : `一部だけ回収した場合は個数を減らしてください（残りは預けたままになります）`;
+  document.getElementById('wh-return-date').value = todayStr();
+  document.getElementById('wh-return-memo').value = '';
+  document.getElementById('wh-return-modal').style.display = 'flex';
+}
+function closeReturnConsign() {
+  document.getElementById('wh-return-modal').style.display = 'none';
+  _returnTargetKeys = [];
+}
+async function confirmReturnConsign() {
+  const moves = _returnTargetKeys.map(k => (stockMoves || []).find(x => x._key === k)).filter(m => m && m.status === 'holding');
+  if (!moves.length) { closeReturnConsign(); return; }
+  const total = moves.reduce((t, m) => t + (m.qty || 0), 0);
+  const qty = parseInt(document.getElementById('wh-return-qty').value, 10) || 0;
+  const date = document.getElementById('wh-return-date').value;
+  const memo = document.getElementById('wh-return-memo').value.trim();
+  if (qty < 1 || qty > total) { showToast(`回収した個数は1〜${total}個で入れてください`); return; }
+  if (!date) { showToast('回収した日を入れてください'); return; }
+  // 並び順・絞り込みは回収した日で行うため、returnedAt は回収した日の日時にする（今日なら今の時刻）
+  const at = date === todayStr() ? Date.now() : new Date(date + 'T12:00:00').getTime();
+  const fields = { status: 'returned', returnedAt: at, returnDate: date, returnMemo: memo || null, returnedBy: (window.currentSessionEmail && currentSessionEmail()) || null };
+  let left = qty;
+  try {
+    for (const m of moves) {
+      if (left <= 0) break;
+      const take = Math.min(left, m.qty || 0);
+      if (take <= 0) continue;
+      await applyStockDeltaAtLoc(m.productKey, m.loc, take);
+      if (take === m.qty) {
+        await fetch(authedUrl('/stockMoves/' + m._key + '.json'), { method: 'PATCH', body: JSON.stringify(fields) });
+      } else {
+        // 一部だけ回収：残りは預けたまま数量を減らし、回収した分は別の記録として切り分ける
+        const { _key, ...rest } = m;
+        await fetch(authedUrl('/stockMoves/' + m._key + '.json'), { method: 'PATCH', body: JSON.stringify({ qty: m.qty - take }) });
+        await fetch(authedUrl('/stockMoves.json'), { method: 'POST', body: JSON.stringify({ ...rest, ...fields, qty: take, splitFrom: m._key }) });
+      }
+      left -= take;
+    }
+    closeReturnConsign();
+    await loadInventory();
+    renderWhConsignList();
+    showToast(`${qty}個を回収し、在庫に戻しました`);
+  } catch (e) { showToast('処理に失敗しました'); console.error(e); }
+}
+// 回収の記録のメモをあとから直す
+function editReturnMemo(key) {
+  const m = (stockMoves || []).find(x => x._key === key); if (!m) return;
+  const v = prompt('回収のメモ', m.returnMemo || '');
+  if (v === null) return;
+  fetch(authedUrl('/stockMoves/' + key + '.json'), { method: 'PATCH', body: JSON.stringify({ returnMemo: v.trim() || null }) })
+    .then(async () => { m.returnMemo = v.trim() || null; renderWhConsignList(); showToast('メモを保存しました'); })
+    .catch(() => showToast('保存に失敗しました'));
 }
 
 let _settleTargetKey = null;
@@ -10385,17 +10482,17 @@ function confirmUndoReturnConsign(key) {
     showToast(`現在の在庫（${currentStock}個）が返却数量（${m.qty}個）に満たないため取り消せません（すでに在庫が動いている可能性があります）`);
     return;
   }
-  showConfirm(`${m.client || ''}／${consignItemModel(m)}の返却を取り消し、预け中に戻しますか？（在庫が${m.qty}個減ります）`).then(async ok => {
+  showConfirm(`${m.client || ''}／${consignItemModel(m)}の回収を取り消し、預け中に戻しますか？（在庫が${m.qty}個減ります）`).then(async ok => {
     if (!ok) return;
     try {
       const newStock = currentStock - m.qty;
       await Promise.all([
         applyStockDeltaAtLoc(m.productKey, m.loc, -m.qty),
-        fetch(authedUrl('/stockMoves/' + key + '.json'), { method: 'PATCH', body: JSON.stringify({ status: 'holding', returnedAt: null }) })
+        fetch(authedUrl('/stockMoves/' + key + '.json'), { method: 'PATCH', body: JSON.stringify({ status: 'holding', returnedAt: null, returnDate: null, returnMemo: null, returnedBy: null }) })
       ]);
       await loadInventory();
       renderWhConsignList();
-      showToast('返却を取り消し、预け中に戻しました（在庫: ' + newStock + '個）');
+      showToast('回収を取り消し、預け中に戻しました（在庫: ' + newStock + '個）');
     } catch(e) { showToast('取り消しに失敗しました'); console.error(e); }
   });
 }
