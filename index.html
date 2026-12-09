@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-09d">
+<meta name="app-build" content="2026-12-09e">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -1562,6 +1562,10 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
   <!-- スタッフ（一般ユーザー）は下のナビが無いため、HOMEへ戻るボタンを出す -->
   <div id="settings-staff-head" style="display:none;align-items:center;gap:8px;margin-bottom:12px"><div style="font-size:20px;font-weight:700;flex:1">🔐 アカウント設定</div><button class="cm-btn cm-home-btn" onclick="showScreen('home')">‹ HOME</button></div>
   <div class="settings-grid" id="settings-grid"><div class="settings-col">
+    <div class="card" id="ann-card">
+      <div class="card-title">📣 お知らせ</div>
+      <div id="ann-settings" style="padding:0 16px 16px"></div>
+    </div>
     <div class="card">
       <div class="card-title">アカウント情報</div>
       <div class="field">
@@ -13774,6 +13778,8 @@ window._initApp = async function() {
   initYearSelect();
   initInvSortOrderSelect();
   applyRoleUI();
+  // まだ確認していないお知らせがあれば、画面が落ち着いてから表示する
+  setTimeout(() => { if (typeof annCheck === 'function') annCheck(); }, 2500);
   await loadAll();
   setInterval(loadAll, 30000);
   // 委託リストの精算・返却連絡は卸売管理（管理者専用画面）向けの機能なので、
@@ -17535,7 +17541,7 @@ function showScreen(name) {
   if (name === 'list')        { renderList(); markListSeen(); }
   if (name === 'export')      renderMonthGrid();
   if (name === 'receivable')  renderReceivable();
-  if (name === 'settings')    { initSettingsScreen(); if (typeof hkRenderSettingsCard === 'function') hkRenderSettingsCard(); }
+  if (name === 'settings')    { initSettingsScreen(); if (typeof hkRenderSettingsCard === 'function') hkRenderSettingsCard(); if (typeof annRenderSettings === 'function') annRenderSettings(); }
   if (name === 'myhistory')   renderMyHistory();
   if (name === 'tasks')       renderTasksScreen();
   if (name === 'purchase' && typeof comUpdateSwitch === 'function') comUpdateSwitch();
@@ -21249,6 +21255,172 @@ async function tkReq(path, method, body) {
   if (!r.ok) throw new Error('通信エラー（' + r.status + '）');
   return r.json();
 }
+// ── お知らせ ──
+// 要望（12/9）：「新しい機能を追加しても、システムを触っているのは私だけで、みんな把握していない。
+//   ログインして開いたら、新しい機能が追加されたことの報告が最初に表示されたら把握できるのでは」
+// → Hinaさん・代表がお知らせを書いて出す。アプリを開いた人に1回だけ表示し、「確認しました」を押した人を記録する。
+//   書いた人は、誰がもう読んで誰がまだかを設定画面で確認できる。過去のお知らせは設定画面からいつでも見返せる。
+// データ：/announcements/{id} = {title, body, target, audience('all'|'admin'), createdAt, createdBy}
+//         /announcementReads/{id}/{メールのキー} = 確認した日時
+const ANN_OWNERS = ['hinanzel27@icloud.com', 'kntk.k_11@icloud.com'];
+const ANN = { list: {}, reads: {}, loaded: false, shownIds: [], tries: 0 };
+function annMe() { return (typeof currentSessionEmail === 'function' && currentSessionEmail()) || ''; }
+function annIsOwner() { return ANN_OWNERS.includes(annMe()); }
+function annEsc(s) { return escapeHtmlMain(String(s == null ? '' : s)); }
+function annForMe(a) { return a && (a.audience !== 'admin' || isAdmin()); }
+// 「その画面を開く」の行き先（お知らせを書く人が選ぶ）
+const ANN_TARGETS = [
+  ['', '（画面は開かない）'],
+  ['biz:home', '業務 → HOME'], ['biz:tasks', '業務 → タスク・予定'], ['biz:form', '業務 → 出張'], ['biz:expense', '業務 → 経費'],
+  ['biz:purchase', '業務 → 仕入'], ['biz:commission', '業務 → 仕入歩合'], ['biz:sales', '業務 → 売上'], ['biz:list', '業務 → 一覧'], ['biz:settings', '業務 → 設定'],
+  ['inv:inv-add', '在庫 → 商品登録'], ['inv:inv-list', '在庫 → 在庫一覧'], ['inv:inv-move', '在庫 → 入出庫・移動・棚卸'],
+  ['inv:inv-packec', '在庫 → 出荷管理'], ['inv:inv-packec:returns', '在庫 → 出荷管理 → 返品・メルカリ'],
+  ['inv:inv-wholesale', '在庫 → 卸売管理'], ['inv:inv-buyback', '在庫 → 買取価格']
+];
+function annTargetLabel(t) { const x = ANN_TARGETS.find(a => a[0] === t); return x ? x[1] : ''; }
+function annGo(t) {
+  if (!t) return;
+  const [mode, screen, sub] = t.split(':');
+  try {
+    if (mode === 'inv') {
+      if (typeof switchMode === 'function') switchMode('inv');
+      showInvScreen(screen);
+      // 返品・メルカリは管理者だけの画面なので、管理者以外は出荷管理を開くだけにする
+      if (sub && screen === 'inv-packec' && typeof switchPackecTab === 'function' && (sub !== 'returns' || isAdmin())) setTimeout(() => switchPackecTab(sub), 50);
+    } else {
+      if (typeof switchMode === 'function') switchMode('biz');
+      showScreen(screen);
+    }
+  } catch (e) { console.error(e); }
+}
+async function annLoad() {
+  try {
+    const [list, reads] = await Promise.all([tkReq('announcements'), tkReq('announcementReads')]);
+    ANN.list = list || {}; ANN.reads = reads || {}; ANN.loaded = true;
+  } catch (e) { console.error(e); }
+}
+function annSorted() {
+  return Object.entries(ANN.list || {}).map(([id, a]) => ({ id, ...a })).filter(a => a && a.title).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+}
+function annIsRead(id, email) { return !!((ANN.reads[id] || {})[tkKey(email || annMe())]); }
+// アプリを開いたとき：まだ確認していないお知らせ（直近60日・自分向け）があれば表示する
+async function annCheck() {
+  const me = annMe(); if (!me) return;
+  if (!ANN.loaded) await annLoad();
+  const since = Date.now() - 60 * 86400000;
+  const unread = annSorted().filter(a => annForMe(a) && (a.createdAt || 0) >= since && !annIsRead(a.id, me));
+  if (!unread.length) return;
+  // パスワード変更のお願いなど、ほかの画面が出ている間は少し待ってから出す
+  const busy = [...document.querySelectorAll('[id$="-modal"],[id$="-overlay"],.modal-overlay')].some(el => el.id !== 'ann-modal' && el.offsetParent && getComputedStyle(el).position === 'fixed');
+  if (busy && ANN.tries++ < 20) { setTimeout(annCheck, 5000); return; }
+  annShowModal(unread.slice(0, 5));
+}
+function annShowModal(items) {
+  ANN.shownIds = items.map(a => a.id);
+  let el = document.getElementById('ann-modal');
+  if (!el) { el = document.createElement('div'); el.id = 'ann-modal'; document.body.appendChild(el); }
+  el.style.cssText = 'position:fixed;inset:0;z-index:700;background:rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom)) 16px';
+  el.innerHTML = `<div style="background:var(--white);border-radius:16px;width:100%;max-width:440px;max-height:88vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.25)">
+    <div style="padding:18px 20px 6px;font-size:16px;font-weight:800">📣 お知らせ${items.length > 1 ? `（${items.length}件）` : ''}</div>
+    ${items.map(a => `<div style="padding:12px 20px;border-top:1px solid var(--border)">
+      <div style="font-size:11px;color:var(--text-muted)">${annDate(a.createdAt)}・${annEsc(tkName(a.createdBy))}</div>
+      <div style="font-size:15px;font-weight:700;margin:3px 0 6px">${annEsc(a.title)}</div>
+      ${a.body ? `<div style="font-size:13.5px;line-height:1.7;white-space:pre-wrap">${annEsc(a.body)}</div>` : ''}
+      ${a.target ? `<button type="button" onclick="annAck('${a.target}')" style="margin-top:10px;padding:8px 14px;border:1.5px solid var(--gold-dark);color:var(--gold-dark);background:var(--white);border-radius:20px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit">${annEsc(annTargetLabel(a.target))} を開く →</button>` : ''}
+    </div>`).join('')}
+    <div style="padding:14px 20px 18px;border-top:1px solid var(--border)">
+      <button type="button" onclick="annAck()" style="width:100%;padding:13px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;border:none;border-radius:var(--radius-sm);font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">確認しました</button>
+      <div style="font-size:11px;color:var(--text-muted);text-align:center;margin-top:8px">お知らせは「設定」からいつでも見返せます</div>
+    </div></div>`;
+}
+function annDate(t) { if (!t) return ''; const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; }
+// 「確認しました」（または「〇〇を開く」）：表示したお知らせを確認済みにする
+async function annAck(target) {
+  const el = document.getElementById('ann-modal'); if (el) el.style.display = 'none';
+  const me = annMe(); const now = Date.now();
+  for (const id of ANN.shownIds) {
+    (ANN.reads[id] = ANN.reads[id] || {})[tkKey(me)] = now;
+    try { await tkReq(`announcementReads/${id}/${tkKey(me)}`, 'PUT', now); } catch (e) { console.error(e); }
+  }
+  ANN.shownIds = [];
+  if (target) annGo(target);
+}
+// 設定画面の「お知らせ」：全員が過去のお知らせを見返せる。Hinaさん・代表は書く・既読の確認・削除ができる
+let _annFormOpen = false, _annOpenId = null;
+async function annRenderSettings() {
+  const box = document.getElementById('ann-settings'); if (!box) return;
+  if (!ANN.loaded) { box.innerHTML = '<div style="font-size:12px;color:var(--text-muted)">読み込み中…</div>'; await annLoad(); }
+  const owner = annIsOwner();
+  const list = annSorted().filter(annForMe).slice(0, 30);
+  const members = (typeof tkMemberEmails === 'function' ? tkMemberEmails() : []).filter(Boolean);
+  let html = '';
+  if (owner) {
+    html += _annFormOpen ? `<div style="border:1.5px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px">
+      <div class="field-label">タイトル <span class="req">*</span></div>
+      <input type="text" id="ann-f-title" placeholder="例：返品の一覧ができました" style="width:100%;margin-bottom:10px">
+      <div class="field-label">内容（何をすればいいかまで書くと伝わりやすいです）</div>
+      <textarea id="ann-f-body" rows="5" placeholder="例：Amazonの返品商品が届いたら、返品ノートに日付とサインをしてください。返品の一覧は「在庫 → 出荷管理 → 返品・メルカリ」で見られます。" style="width:100%;padding:10px;border:1.5px solid var(--border);border-radius:var(--radius-sm);font-size:14px;font-family:inherit;resize:vertical;margin-bottom:10px"></textarea>
+      <div class="field-label">お知らせから開く画面</div>
+      <select id="ann-f-target" style="width:100%;margin-bottom:10px">${ANN_TARGETS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+      <div class="field-label">見せる人</div>
+      <select id="ann-f-aud" style="width:100%;margin-bottom:12px"><option value="all">全員</option><option value="admin">管理者だけ</option></select>
+      <div style="display:flex;gap:8px"><button type="button" class="btn btn-gold" style="flex:1" onclick="annPost()">お知らせを出す</button><button type="button" class="btn btn-secondary" style="flex:none" onclick="_annFormOpen=false;annRenderSettings()">やめる</button></div>
+      <div style="font-size:11px;color:var(--text-muted);margin-top:6px">出すと、まだ確認していない人がアプリを開いたときに1回だけ表示されます</div>
+    </div>` : `<button type="button" class="btn btn-gold" style="width:100%;margin-bottom:12px" onclick="_annFormOpen=true;annRenderSettings()">＋ お知らせを書く</button>`;
+  }
+  if (!list.length) html += '<div style="font-size:12.5px;color:var(--text-muted)">まだお知らせはありません</div>';
+  html += list.map(a => {
+    const open = _annOpenId === a.id;
+    const target = members.filter(e => a.audience !== 'admin' || ADMIN_EMAILS.includes(e));
+    const readers = target.filter(e => annIsRead(a.id, e) || e === a.createdBy);
+    const notYet = target.filter(e => !readers.includes(e));
+    return `<div style="border-top:1px solid var(--border);padding:10px 0">
+      <div style="display:flex;gap:8px;align-items:center;cursor:pointer" onclick="_annOpenId=${open ? 'null' : `'${a.id}'`};annRenderSettings()">
+        <div style="flex:1;min-width:0"><div style="font-size:11px;color:var(--text-muted)">${annDate(a.createdAt)}・${annEsc(tkName(a.createdBy))}${a.audience === 'admin' ? '・管理者だけ' : ''}</div>
+          <div style="font-size:14px;font-weight:700">${annEsc(a.title)}</div></div>
+        ${owner ? `<span style="font-size:11.5px;font-weight:700;white-space:nowrap;color:${notYet.length ? '#b45309' : '#0f766e'}">${notYet.length ? `未確認 ${notYet.length}人` : '✓ 全員確認'}</span>` : ''}
+        <span style="color:var(--text-muted);font-size:11px">${open ? '▲' : '▼'}</span>
+      </div>
+      ${open ? `<div style="margin-top:8px">
+        ${a.body ? `<div style="font-size:13px;line-height:1.7;white-space:pre-wrap;margin-bottom:8px">${annEsc(a.body)}</div>` : ''}
+        ${a.target ? `<button type="button" onclick="annGo('${a.target}')" style="padding:6px 12px;border:1.5px solid var(--gold-dark);color:var(--gold-dark);background:var(--white);border-radius:20px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">${annEsc(annTargetLabel(a.target))} を開く →</button>` : ''}
+        ${owner ? `<div style="font-size:12px;line-height:1.8;background:var(--surface);border-radius:8px;padding:8px 10px">
+          <div><b style="color:#0f766e">確認済み</b>：${readers.map(e => annEsc(tkName(e))).join('、') || 'まだいません'}</div>
+          <div><b style="color:#b45309">まだ</b>：${notYet.map(e => annEsc(tkName(e))).join('、') || 'いません'}</div>
+        </div>
+        <div style="text-align:right;margin-top:6px"><button type="button" onclick="annDelete('${a.id}')" style="background:none;border:none;color:var(--danger,#c0392b);font-size:11.5px;text-decoration:underline;cursor:pointer">このお知らせを削除</button></div>` : ''}
+      </div>` : ''}
+    </div>`;
+  }).join('');
+  box.innerHTML = html;
+}
+async function annPost() {
+  const title = document.getElementById('ann-f-title').value.trim();
+  const body = document.getElementById('ann-f-body').value.trim();
+  if (!title) { showToast('タイトルを入れてください'); return; }
+  const rec = { title, body, target: document.getElementById('ann-f-target').value || '', audience: document.getElementById('ann-f-aud').value || 'all', createdAt: Date.now(), createdBy: annMe() };
+  try {
+    const r = await tkReq('announcements', 'POST', rec);
+    const id = r && r.name; if (!id) throw new Error('no id');
+    ANN.list[id] = rec;
+    // 書いた本人は確認済みにしておく
+    (ANN.reads[id] = {})[tkKey(annMe())] = rec.createdAt;
+    await tkReq(`announcementReads/${id}/${tkKey(annMe())}`, 'PUT', rec.createdAt);
+    _annFormOpen = false; _annOpenId = id;
+    annRenderSettings();
+    showToast('お知らせを出しました');
+  } catch (e) { console.error(e); showToast('保存できませんでした。通信状況をご確認ください'); }
+}
+async function annDelete(id) {
+  if (!await showConfirm('このお知らせを削除しますか？（まだ確認していない人にも表示されなくなります）')) return;
+  try {
+    await tkReq('announcements/' + id, 'DELETE');
+    await tkReq('announcementReads/' + id, 'DELETE');
+    delete ANN.list[id]; delete ANN.reads[id];
+    annRenderSettings();
+  } catch (e) { showToast('削除できませんでした'); }
+}
+
 async function tkLoad(force) {
   if (TK.loading && !force) return TK.loading;
   TK.loading = (async () => {
