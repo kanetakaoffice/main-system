@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-11a">
+<meta name="app-build" content="2026-12-11b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -2897,6 +2897,8 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
         <button onclick="shareDeliverySlipPdfDirect()" aria-label="共有" title="共有" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)">
           <svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"></path><polyline points="16 6 12 2 8 6"></polyline><line x1="12" y1="2" x2="12" y2="15"></line></svg>
         </button>
+        <!-- 要望（12/11）：LINEの共有先にPDFが出なくなった → 画像（PNG）でも共有できるようにする。LINEは画像なら受け取れる -->
+        <button onclick="shareDeliverySlipImage()" aria-label="画像で共有" title="画像で共有（LINE向け）" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></button>
         <!-- 要望：「納品書作成のところで、作成した納品書をExcelで出力できるようにしてほしい」への対応。
              プレビュー中の納品書（_dsPreviewSlipId）の明細をそのままExcelの表として書き出す -->
         <button onclick="exportDeliverySlipExcel()" aria-label="Excelで出力" title="Excelで出力" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)">
@@ -6786,14 +6788,57 @@ function mpOpenPreview(fileName, html) {
     </div>
     <iframe id="mp-preview-frame" style="flex:1;width:100%;border:0;background:#fff"></iframe>
     <div style="padding:10px 12px calc(env(safe-area-inset-bottom,0px) + 10px);background:#fff;border-top:1px solid #ddd">
-      <button type="button" id="mp-share-btn" onclick="mpSharePdf()" style="width:100%;padding:13px;font-size:15px;font-weight:700;border:none;border-radius:10px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;cursor:pointer;font-family:inherit">📤 PDFにして共有・印刷</button>
-      <div style="font-size:11px;color:#777;text-align:center;margin-top:6px">共有の画面で「プリント」を選ぶと印刷できます。LINEやメールにも送れます</div>
+      <div style="display:flex;gap:8px">
+        <button type="button" id="mp-share-btn" onclick="mpSharePdf()" style="flex:1;padding:13px 6px;font-size:14px;font-weight:700;border:none;border-radius:10px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;cursor:pointer;font-family:inherit">📤 PDFで共有・印刷</button>
+        <button type="button" id="mp-img-btn" onclick="mpShareImage()" style="flex:1;padding:13px 6px;font-size:14px;font-weight:700;border:1.5px solid #06c755;border-radius:10px;background:#fff;color:#06a046;cursor:pointer;font-family:inherit">🖼 画像で共有（LINE）</button>
+      </div>
+      <div style="font-size:11px;color:#777;text-align:center;margin-top:6px">印刷は「PDFで共有・印刷」→「プリント」。LINEに送るときは「画像で共有」を使ってください</div>
     </div>`;
   const fr = document.getElementById('mp-preview-frame');
   const d = fr.contentDocument || fr.contentWindow.document;
   d.open();
   d.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;padding:12px;font-family:'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;color:#1a1a1a;background:#fff}</style></head><body>${html}</body></html>`);
   d.close();
+}
+async function mpShareImage() {
+  if (!_mpPreview) return;
+  await shareHtmlAsImage(_mpPreview.html, _mpPreview.fileName, document.getElementById('mp-img-btn'));
+}
+// 印刷用のHTMLを画像（PNG）にして共有シートに渡す。LINEなど、PDFを受け取れないアプリにも送れる
+async function shareHtmlAsImage(html, fileName, btn) {
+  const label = btn ? btn.textContent : '';
+  if (!window.html2canvas || !navigator.share) { showToast('この端末では画像で共有できませんでした'); return; }
+  if (btn) btn.textContent = '画像を作成中…';
+  let iframe = null;
+  try {
+    const prepared = preparePdfCaptureIframeDoc();
+    iframe = prepared.iframe;
+    const root = prepared.idoc.getElementById('ds-pdf-capture-root');
+    root.innerHTML = html;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (prepared.idoc.fonts && prepared.idoc.fonts.ready) { try { await prepared.idoc.fonts.ready; } catch (e) {} }
+    const canvas = await window.html2canvas(root, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    const file = new File([blob], String(fileName).replace(/[\\/:*?"<>|]/g, '_') + '.png', { type: 'image/png' });
+    if (btn) btn.textContent = label;
+    if (navigator.canShare && !navigator.canShare({ files: [file] })) throw new Error('file sharing not supported');
+    await navigator.share({ files: [file] });
+  } catch (e) {
+    if (btn) btn.textContent = label;
+    if (e && e.name === 'AbortError') return;
+    if (e && e.name === 'NotAllowedError') { showToast('画像ができました。もう一度押してください'); return; }
+    console.error(e); showToast('画像で共有できませんでした');
+  } finally {
+    if (iframe) { try { const r = (iframe.contentDocument || iframe.contentWindow.document).getElementById('ds-pdf-capture-root'); if (r) r.innerHTML = ''; } catch (e) {} }
+  }
+}
+// 納品書のプレビューから、画像で共有（LINE向け）
+async function shareDeliverySlipImage() {
+  if (!_dsPreviewSlipId) return;
+  const data = buildDeliverySlipDataFromSlipId(_dsPreviewSlipId);
+  const pageEl = document.getElementById('ds-preview-page');
+  if (!data || !pageEl || !pageEl.innerHTML) { showToast('共有する納品書が見つかりません'); return; }
+  await shareHtmlAsImage(pageEl.innerHTML, `納品書_${data.client}_${data.date}`, null);
 }
 function mpClosePreview() { const el = document.getElementById('mp-preview'); if (el) el.remove(); _mpPreview = null; }
 async function mpSharePdf() {
