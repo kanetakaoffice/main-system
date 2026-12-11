@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-09e">
+<meta name="app-build" content="2026-12-11a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -6737,6 +6737,16 @@ function preparePrintIframeDoc(fileName) {
 
 // 用意済みのiframeに対して、タイトルの一時差し替え・実際の印刷実行・後片付けまでを行う共通処理
 function triggerPrintOnIframe(iframe, fileName) {
+  // 不具合（12/11）：スマホでAmazonの「今日出荷」の印刷を押しても何も起きない。
+  // スマホ（特にホーム画面に追加したiPhone）では、画面外のiframeからの印刷が動かないため、
+  // スマホのときは中身を画面に表示し、「PDFで共有・印刷」から共有シート（プリントもここから）に渡す
+  try {
+    if (window.matchMedia && window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+      const idoc0 = iframe.contentDocument || iframe.contentWindow.document;
+      const root0 = idoc0.getElementById('ds-print-root');
+      if (root0) { mpOpenPreview(fileName, root0.innerHTML); return; }
+    }
+  } catch (e) { console.error(e); }
   const prevTitle = document.title;
   // 印刷ダイアログから「PDFとして保存」した場合などに、ファイル名の候補としてページ（iframe）の
   // タイトルが使われることがあるため、念のためメインページ側のタイトルも印刷中だけ差し替えておく
@@ -6761,6 +6771,70 @@ function triggerPrintOnIframe(iframe, fileName) {
       iframe.contentWindow.print();
     });
   });
+}
+
+// スマホ用の印刷プレビュー：印刷する内容を画面いっぱいに表示し、PDFにして共有シートに渡す
+let _mpPreview = null;
+function mpOpenPreview(fileName, html) {
+  _mpPreview = { fileName, html };
+  let el = document.getElementById('mp-preview');
+  if (!el) { el = document.createElement('div'); el.id = 'mp-preview'; document.body.appendChild(el); }
+  el.style.cssText = 'position:fixed;inset:0;z-index:800;background:#f3f3f3;display:flex;flex-direction:column';
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 10px) 12px 10px;background:#fff;border-bottom:1px solid #ddd">
+      <div style="flex:1;min-width:0;font-size:14px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtmlMain(fileName)}</div>
+      <button type="button" onclick="mpClosePreview()" style="padding:8px 12px;font-size:13px;border:1.5px solid #ccc;border-radius:8px;background:#fff;cursor:pointer;font-family:inherit">閉じる</button>
+    </div>
+    <iframe id="mp-preview-frame" style="flex:1;width:100%;border:0;background:#fff"></iframe>
+    <div style="padding:10px 12px calc(env(safe-area-inset-bottom,0px) + 10px);background:#fff;border-top:1px solid #ddd">
+      <button type="button" id="mp-share-btn" onclick="mpSharePdf()" style="width:100%;padding:13px;font-size:15px;font-weight:700;border:none;border-radius:10px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;cursor:pointer;font-family:inherit">📤 PDFにして共有・印刷</button>
+      <div style="font-size:11px;color:#777;text-align:center;margin-top:6px">共有の画面で「プリント」を選ぶと印刷できます。LINEやメールにも送れます</div>
+    </div>`;
+  const fr = document.getElementById('mp-preview-frame');
+  const d = fr.contentDocument || fr.contentWindow.document;
+  d.open();
+  d.write(`<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>*{box-sizing:border-box}body{margin:0;padding:12px;font-family:'Hiragino Sans','Hiragino Kaku Gothic ProN','Noto Sans JP',sans-serif;color:#1a1a1a;background:#fff}</style></head><body>${html}</body></html>`);
+  d.close();
+}
+function mpClosePreview() { const el = document.getElementById('mp-preview'); if (el) el.remove(); _mpPreview = null; }
+async function mpSharePdf() {
+  if (!_mpPreview) return;
+  const { fileName, html } = _mpPreview;
+  const btn = document.getElementById('mp-share-btn');
+  const setBtn = t => { if (btn) btn.textContent = t; };
+  if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF || !navigator.share) {
+    // 共有ができない環境：画面のiframeから印刷を試す
+    try { const fr = document.getElementById('mp-preview-frame'); fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { showToast('この端末では印刷・共有ができませんでした'); }
+    return;
+  }
+  setBtn('PDFを作成しています…');
+  let iframe = null;
+  try {
+    const prepared = preparePdfCaptureIframeDoc();
+    iframe = prepared.iframe;
+    const captureRoot = prepared.idoc.getElementById('ds-pdf-capture-root');
+    captureRoot.innerHTML = html;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (prepared.idoc.fonts && prepared.idoc.fonts.ready) { try { await prepared.idoc.fonts.ready; } catch (e) {} }
+    const canvas = await window.html2canvas(captureRoot, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const m = 10, imgW = 190, usableH = 277, imgH = canvas.height * imgW / canvas.width;
+    const imgData = canvas.toDataURL('image/png');
+    let done = 0, first = true;
+    while (done < imgH) { if (!first) pdf.addPage(); first = false; pdf.addImage(imgData, 'PNG', m, m - done, imgW, imgH); done += usableH; }
+    const file = new File([pdf.output('blob')], fileName.replace(/[\\/:*?"<>|]/g, '_') + '.pdf', { type: 'application/pdf' });
+    setBtn('📤 PDFにして共有・印刷');
+    if (navigator.canShare && !navigator.canShare({ files: [file] })) throw new Error('file sharing not supported');
+    await navigator.share({ files: [file] });
+  } catch (e) {
+    setBtn('📤 PDFにして共有・印刷');
+    if (e && e.name === 'AbortError') return;
+    // 作るのに時間がかかって共有が止められた場合は、もう一度押すと開ける
+    if (e && e.name === 'NotAllowedError') { showToast('PDFができました。もう一度「共有・印刷」を押してください'); return; }
+    console.error(e); showToast('共有できませんでした');
+  } finally {
+    if (iframe) { try { const r = (iframe.contentDocument || iframe.contentWindow.document).getElementById('ds-pdf-capture-root'); if (r) r.innerHTML = ''; } catch (e) {} }
+  }
 }
 
 // html2canvasによるPDF直接生成用に、キャプチャ対象を完全に独立したiframe文書の中に用意する。
@@ -13780,6 +13854,8 @@ window._initApp = async function() {
   applyRoleUI();
   // まだ確認していないお知らせがあれば、画面が落ち着いてから表示する
   setTimeout(() => { if (typeof annCheck === 'function') annCheck(); }, 2500);
+  // 要望（12/9）：みんなが最後にいつアプリを開いたか知りたい → 開くたびに日時を記録（設定の「状況」とお知らせの既読で表示）
+  if (typeof authStatusRecord === 'function') authStatusRecord({ openedAt: Date.now() });
   await loadAll();
   setInterval(loadAll, 30000);
   // 委託リストの精算・返却連絡は卸売管理（管理者専用画面）向けの機能なので、
@@ -18530,7 +18606,7 @@ async function authStatusRender() {
     const rows = keys.map(k => {
       const m = M[k] || {}, x = S[k] || {};
       const email = m.email || x.email || k.replace(/,/g, '.');
-      return { email, name: m.name || email.split('@')[0], pw: x.pwOk, mfa: x.mfa, seen: !!S[k] };
+      return { email, name: m.name || email.split('@')[0], pw: x.pwOk, mfa: x.mfa, seen: !!S[k], last: lastSeenText(x), lastT: Math.max(Number(x.openedAt) || 0, Number(x.at) || 0) };
     }).sort((a, b) => (a.pw === true) - (b.pw === true) || (a.mfa === true) - (b.mfa === true) || a.name.localeCompare(b.name, 'ja'));
     const tag = (v, okText, ngText) => v === true
       ? `<span style="color:#047857;font-weight:700">✓ ${okText}</span>`
@@ -18544,13 +18620,25 @@ async function authStatusRender() {
         ? '全員のパスワードが新しいルールを満たしています。Firebaseのパスワードポリシーを「適用を要求」に切り替えて大丈夫です。'
         : '「未確認」は、この仕組みを入れてからまだログインしていない人です。次にログインすると表示が変わります。パスワードそのものは記録していません。'}</div>
       <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden">
-        <div style="display:grid;grid-template-columns:1fr 88px 88px;gap:6px;padding:8px 10px;background:var(--surface);font-size:11.5px;font-weight:700;color:var(--text-muted)"><span>名前</span><span>パスワード</span><span>2段階認証</span></div>
-        ${rows.map(r => `<div style="display:grid;grid-template-columns:1fr 88px 88px;gap:6px;padding:9px 10px;border-top:1px solid var(--border);font-size:12.5px;align-items:center">
+        <div style="display:grid;grid-template-columns:1fr 76px 76px 92px;gap:6px;padding:8px 10px;background:var(--surface);font-size:11.5px;font-weight:700;color:var(--text-muted)"><span>名前</span><span>パスワード</span><span>2段階認証</span><span>最後に開いた日</span></div>
+        ${rows.map(r => `<div style="display:grid;grid-template-columns:1fr 76px 76px 92px;gap:6px;padding:9px 10px;border-top:1px solid var(--border);font-size:12.5px;align-items:center">
           <span style="min-width:0"><span style="display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtmlAS(r.name)}</span><span style="display:block;font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtmlAS(r.email)}</span></span>
-          <span>${tag(r.pw, '変更済み', 'まだ')}</span><span>${tag(r.mfa, '登録済み', '未登録')}</span></div>`).join('') || '<div style="padding:10px;font-size:12.5px;color:var(--text-muted)">まだ記録がありません</div>'}
+          <span>${tag(r.pw, '変更済み', 'まだ')}</span><span>${tag(r.mfa, '登録済み', '未登録')}</span><span style="font-size:11.5px;color:${r.lastT && Date.now() - r.lastT > 14 * 86400000 ? '#b45309' : 'var(--text-sub)'}">${r.last}</span></div>`).join('') || '<div style="padding:10px;font-size:12.5px;color:var(--text-muted)">まだ記録がありません</div>'}
       </div>
       <div style="text-align:right;margin-top:8px"><button type="button" onclick="authStatusRender()" style="padding:6px 12px;font-size:12px;font-weight:700;border:1px solid var(--border);border-radius:6px;background:var(--white);cursor:pointer;font-family:inherit">最新にする</button></div>`;
   } catch (e) { box.innerHTML = '<div style="font-size:12.5px;color:var(--danger)">読み込めませんでした</div>'; }
+}
+// 最後にアプリを開いた（ログインした）日時の表示。「今日 20:25」「昨日」「12/1（8日前）」
+function lastSeenText(x) {
+  const t = Math.max(Number(x && x.openedAt) || 0, Number(x && x.at) || 0);
+  if (!t) return '記録なし';
+  const d = new Date(t), now = new Date();
+  const day0 = dt => new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+  const days = Math.round((day0(now) - day0(d)) / 86400000);
+  const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (days <= 0) return `今日 ${hm}`;
+  if (days === 1) return `昨日 ${hm}`;
+  return `${d.getMonth() + 1}/${d.getDate()}（${days}日前）`;
 }
 function escHtmlAS(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -21295,8 +21383,8 @@ function annGo(t) {
 }
 async function annLoad() {
   try {
-    const [list, reads] = await Promise.all([tkReq('announcements'), tkReq('announcementReads')]);
-    ANN.list = list || {}; ANN.reads = reads || {}; ANN.loaded = true;
+    const [list, reads, st] = await Promise.all([tkReq('announcements'), tkReq('announcementReads'), annIsOwner() ? tkReq('authStatus').catch(() => null) : null]);
+    ANN.list = list || {}; ANN.reads = reads || {}; ANN.status = st || {}; ANN.loaded = true;
   } catch (e) { console.error(e); }
 }
 function annSorted() {
@@ -21386,7 +21474,7 @@ async function annRenderSettings() {
         ${a.target ? `<button type="button" onclick="annGo('${a.target}')" style="padding:6px 12px;border:1.5px solid var(--gold-dark);color:var(--gold-dark);background:var(--white);border-radius:20px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;margin-bottom:8px">${annEsc(annTargetLabel(a.target))} を開く →</button>` : ''}
         ${owner ? `<div style="font-size:12px;line-height:1.8;background:var(--surface);border-radius:8px;padding:8px 10px">
           <div><b style="color:#0f766e">確認済み</b>：${readers.map(e => annEsc(tkName(e))).join('、') || 'まだいません'}</div>
-          <div><b style="color:#b45309">まだ</b>：${notYet.map(e => annEsc(tkName(e))).join('、') || 'いません'}</div>
+          <div><b style="color:#b45309">まだ</b>：${notYet.map(e => `${annEsc(tkName(e))}<span style="color:var(--text-muted);font-size:11px">（最後に開いた日：${lastSeenText((ANN.status || {})[tkKey(e)])}）</span>`).join('、') || 'いません'}</div>
         </div>
         <div style="text-align:right;margin-top:6px"><button type="button" onclick="annDelete('${a.id}')" style="background:none;border:none;color:var(--danger,#c0392b);font-size:11.5px;text-decoration:underline;cursor:pointer">このお知らせを削除</button></div>` : ''}
       </div>` : ''}
