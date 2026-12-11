@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-11b">
+<meta name="app-build" content="2026-12-11d">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -2899,6 +2899,8 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
         </button>
         <!-- 要望（12/11）：LINEの共有先にPDFが出なくなった → 画像（PNG）でも共有できるようにする。LINEは画像なら受け取れる -->
         <button onclick="shareDeliverySlipImage()" aria-label="画像で共有" title="画像で共有（LINE向け）" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></button>
+        <!-- 試し（12/11）：PDFをiPhoneのPDF表示画面で開く（その画面の共有からLINEに送れるか） -->
+        <button onclick="openDeliverySlipPdf()" aria-label="PDFを開く" title="PDFを開く（LINEでPDFを送る用・試し）" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><text x="12" y="18" text-anchor="middle" font-size="6" font-weight="700" fill="currentColor" stroke="none">PDF</text></svg></button>
         <!-- 要望：「納品書作成のところで、作成した納品書をExcelで出力できるようにしてほしい」への対応。
              プレビュー中の納品書（_dsPreviewSlipId）の明細をそのままExcelの表として書き出す -->
         <button onclick="exportDeliverySlipExcel()" aria-label="Excelで出力" title="Excelで出力" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)">
@@ -6792,7 +6794,8 @@ function mpOpenPreview(fileName, html) {
         <button type="button" id="mp-share-btn" onclick="mpSharePdf()" style="flex:1;padding:13px 6px;font-size:14px;font-weight:700;border:none;border-radius:10px;background:linear-gradient(135deg,#d8d8d8,#a8a8a8);color:#1a1a1a;cursor:pointer;font-family:inherit">📤 PDFで共有・印刷</button>
         <button type="button" id="mp-img-btn" onclick="mpShareImage()" style="flex:1;padding:13px 6px;font-size:14px;font-weight:700;border:1.5px solid #06c755;border-radius:10px;background:#fff;color:#06a046;cursor:pointer;font-family:inherit">🖼 画像で共有（LINE）</button>
       </div>
-      <div style="font-size:11px;color:#777;text-align:center;margin-top:6px">印刷は「PDFで共有・印刷」→「プリント」。LINEに送るときは「画像で共有」を使ってください</div>
+      <button type="button" id="mp-open-pdf-btn" onclick="mpOpenPdf()" style="width:100%;margin-top:8px;padding:11px 6px;font-size:13px;font-weight:700;border:1.5px solid #999;border-radius:10px;background:#fff;color:#1a1a1a;cursor:pointer;font-family:inherit">📄 PDFを開く（試し：LINEでPDFを送る用）</button>
+      <div style="font-size:11px;color:#777;text-align:center;margin-top:6px">印刷は「PDFで共有・印刷」→「プリント」。LINEに送るときは「画像で共有」か「PDFを開く」を使ってください</div>
     </div>`;
   const fr = document.getElementById('mp-preview-frame');
   const d = fr.contentDocument || fr.contentWindow.document;
@@ -6814,7 +6817,8 @@ async function shareHtmlAsImage(html, fileName, btn) {
     const prepared = preparePdfCaptureIframeDoc();
     iframe = prepared.iframe;
     const root = prepared.idoc.getElementById('ds-pdf-capture-root');
-    root.innerHTML = html;
+    // 要望（12/11）：画像にすると余白がなく、拡大したように見えて見にくい → 紙（A4）のように周りに余白を付ける
+    root.innerHTML = `<div style="padding:56px 60px;background:#fff">${html}</div>`;
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     if (prepared.idoc.fonts && prepared.idoc.fonts.ready) { try { await prepared.idoc.fonts.ready; } catch (e) {} }
     const canvas = await window.html2canvas(root, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
@@ -6839,6 +6843,69 @@ async function shareDeliverySlipImage() {
   const pageEl = document.getElementById('ds-preview-page');
   if (!data || !pageEl || !pageEl.innerHTML) { showToast('共有する納品書が見つかりません'); return; }
   await shareHtmlAsImage(pageEl.innerHTML, `納品書_${data.client}_${data.date}`, null);
+}
+// ===== 試し（12/11）：PDFをiPhoneのPDF表示画面で開く =====
+// アプリから直接「共有」するとLINEが出ないが、「ファイル」アプリからの共有ではLINEが出る。
+// そこで、PDFを作ってiPhoneのPDF表示画面（ファイルと同じ画面）で開き、その画面の共有ボタンからLINEに送れるか試す。
+async function makePdfBlobFromHtml(html) {
+  let iframe = null;
+  try {
+    const prepared = preparePdfCaptureIframeDoc();
+    iframe = prepared.iframe;
+    const captureRoot = prepared.idoc.getElementById('ds-pdf-capture-root');
+    captureRoot.innerHTML = html;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    if (prepared.idoc.fonts && prepared.idoc.fonts.ready) { try { await prepared.idoc.fonts.ready; } catch (e) {} }
+    const canvas = await window.html2canvas(captureRoot, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const m = 10, imgW = 190, usableH = 277, imgH = canvas.height * imgW / canvas.width;
+    const imgData = canvas.toDataURL('image/png');
+    let done = 0, first = true;
+    while (done < imgH) { if (!first) pdf.addPage(); first = false; pdf.addImage(imgData, 'PNG', m, m - done, imgW, imgH); done += usableH; }
+    return pdf.output('blob');
+  } finally {
+    if (iframe) { try { const r = (iframe.contentDocument || iframe.contentWindow.document).getElementById('ds-pdf-capture-root'); if (r) r.innerHTML = ''; } catch (e) {} }
+  }
+}
+let _pdfOpenUrl = null;
+async function openHtmlAsPdf(html, fileName, btn) {
+  if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) { showToast('この端末ではPDFを作れませんでした'); return; }
+  const label = btn ? btn.textContent : '';
+  if (btn) btn.textContent = 'PDFを作成しています…';
+  try {
+    const blob = await makePdfBlobFromHtml(html);
+    if (_pdfOpenUrl) { try { URL.revokeObjectURL(_pdfOpenUrl); } catch (e) {} }
+    _pdfOpenUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+    const name = String(fileName).replace(/[\\/:*?"<>|]/g, '_') + '.pdf';
+    // 作るのに時間がかかると、そのままでは開けない（iPhoneの制限）ので、「開く」ボタンをもう一度押してもらう
+    let sh = document.getElementById('pdf-open-sheet');
+    if (!sh) { sh = document.createElement('div'); sh.id = 'pdf-open-sheet'; document.body.appendChild(sh); }
+    sh.style.cssText = 'position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
+    sh.innerHTML = `<div style="width:100%;max-width:480px;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom,0px) + 16px);font-family:inherit">
+        <div style="font-size:15px;font-weight:700;margin-bottom:4px">PDFができました</div>
+        <div style="font-size:12px;color:#666;line-height:1.6;margin-bottom:12px">下のボタンでPDFを開き、開いた画面の共有ボタン（□に↑）からLINEを選んでください。<br>「ダウンロードしますか？」と出たら「表示」または「ダウンロード」を選んでください。</div>
+        <a id="pdf-open-link" href="${_pdfOpenUrl}" download="${escapeHtmlMain(name)}" target="_blank" rel="noopener" onclick="setTimeout(closePdfOpenSheet,800)" style="display:block;text-align:center;padding:14px;font-size:15px;font-weight:700;border-radius:10px;background:#1a1a1a;color:#fff;text-decoration:none">📄 PDFを開く</a>
+        <button type="button" onclick="closePdfOpenSheet()" style="width:100%;margin-top:8px;padding:11px;font-size:14px;border:1.5px solid #ccc;border-radius:10px;background:#fff;cursor:pointer;font-family:inherit">閉じる</button>
+      </div>`;
+  } catch (e) {
+    console.error(e); showToast('PDFを作れませんでした');
+  } finally {
+    if (btn) btn.textContent = label;
+  }
+}
+function closePdfOpenSheet() { const sh = document.getElementById('pdf-open-sheet'); if (sh) sh.remove(); }
+async function mpOpenPdf() {
+  if (!_mpPreview) return;
+  await openHtmlAsPdf(_mpPreview.html, _mpPreview.fileName, document.getElementById('mp-open-pdf-btn'));
+}
+// 納品書のプレビューから、PDFを開く（試し）
+async function openDeliverySlipPdf() {
+  if (!_dsPreviewSlipId) return;
+  const data = buildDeliverySlipDataFromSlipId(_dsPreviewSlipId);
+  const pageEl = document.getElementById('ds-preview-page');
+  if (!data || !pageEl || !pageEl.innerHTML) { showToast('納品書が見つかりません'); return; }
+  await openHtmlAsPdf(pageEl.innerHTML, `納品書_${data.client}_${data.date}`, null);
 }
 function mpClosePreview() { const el = document.getElementById('mp-preview'); if (el) el.remove(); _mpPreview = null; }
 async function mpSharePdf() {
