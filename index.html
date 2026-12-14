@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-11e">
+<meta name="app-build" content="2026-12-14a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -7016,6 +7016,15 @@ function mergeConsignSplits(moves) {
 }
 // 要望（12/9）：委託した商品のその後（回収・精算）を、発行済みの納品書の明細で見たい
 // 例）「回収 12/8 4個（売れ行きが悪いため回収）／預け中 6個」。印刷する納品書には載せない
+// 要望（12/14）：型番で検索したとき、該当の行に個数だけでなく1個の金額と合計も出す（委託は金額なし）
+function whMatchedPriceText(it) {
+  if (!it || it.type === 'consign') return '（委託）';
+  const qty = Number(it.qty) || 0;
+  const amount = Number(it.amount) || 0;
+  const unit = Number(it.unitPrice) || (qty ? Math.round(amount / qty) : 0);
+  if (!unit && !amount) return '';
+  return ` @¥${unit.toLocaleString('ja-JP')}（計¥${(amount || unit * qty).toLocaleString('ja-JP')}）`;
+}
 function consignAfterNoteHtml(it) {
   if (!it || it.type !== 'consign') return '';
   const parts = it._parts || [it];
@@ -8217,7 +8226,7 @@ function renderWhDelivHistory() {
         <div class="wh-deliv-click-cell">
           <div class="wh-deliv-row-title" style="color:var(--text);font-weight:600"><span style="font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;background:#e3f2fd;color:#0d47a1;margin-right:6px">請求書</span>${escapeHtmlMain(s.client)}／${fmtDateJP(s.date)}</div>
           <div class="wh-deliv-row-meta" style="color:var(--text-muted);font-size:11px;margin-top:2px">No.${escapeHtmlMain(s.slipNo)}／${s.items.length}品目・数量合計 ${s.itemQty}個／合計 ¥${s.total.toLocaleString('ja-JP')}（税込）</div>
-          ${matchedI ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matchedI.map(it => `${escapeHtmlMain(it.model)} ${it.qty}個 @¥${(Number(it.price) || 0).toLocaleString('ja-JP')}`).join('／')}</div>` : ''}
+          ${matchedI ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matchedI.map(it => `${escapeHtmlMain(it.model)} ${it.qty}個 @¥${(Number(it.price) || 0).toLocaleString('ja-JP')}（計¥${((Number(it.price) || 0) * (Number(it.qty) || 0)).toLocaleString('ja-JP')}）`).join('／')}</div>` : ''}
         </div>
         <div class="wh-deliv-row-status-cell">${(() => { const t = ilStatusText(s.key); return t ? `<span style="font-size:11px;color:var(--success);font-weight:700;white-space:nowrap">${escapeHtmlMain(t)}</span>` : ''; })()}</div>
         <span class="accordion-arrow${isOpenI ? ' open' : ''}" style="font-size:10px;color:var(--text-muted);flex-shrink:0;margin-top:3px">▼</span>
@@ -8229,7 +8238,7 @@ function renderWhDelivHistory() {
     </div>`;
     }
     const matched = matchedItemsBySlip[s.slipId];
-    const matchedHtml = matched ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matched.map(it => `${escapeHtmlMain(deliverySlipItemModel(it) || deliverySlipItemName(it) || '')} ${it.qty}個`).join('／')}</div>` : '';
+    const matchedHtml = matched ? `<div class="wh-deliv-row-matched" style="margin-top:4px;font-size:11px;color:var(--gold-dark)">該当：${matched.map(it => `${escapeHtmlMain(deliverySlipItemModel(it) || deliverySlipItemName(it) || '')} ${it.qty}個${whMatchedPriceText(it)}`).join('／')}</div>` : '';
     const isOpen = _whDelivHistoryExpanded.has(s.slipId);
     // 要望（12/7）：まだ請求書を作っていない納品書は、ここでも他社相場を見たい（商談で金額を決めるため）
     const showBb = isOpen && whHistBbEnabled(s.slipId);
