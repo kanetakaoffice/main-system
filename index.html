@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-15b">
+<meta name="app-build" content="2026-12-15c">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -6886,9 +6886,8 @@ async function openHtmlAsPdf(html, fileName, btn) {
     sh.style.cssText = 'position:fixed;inset:0;z-index:900;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center';
     sh.innerHTML = `<div style="width:100%;max-width:480px;background:#fff;border-radius:16px 16px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom,0px) + 16px);font-family:inherit">
         <div style="font-size:15px;font-weight:700;margin-bottom:4px">PDFができました</div>
-        <div style="font-size:12px;color:#666;line-height:1.6;margin-bottom:12px">下のボタンでPDFを開き、開いた画面の共有ボタン（□に↑）からLINE・プリント・"ファイル"に保存を選んでください。<br>「ダウンロードしますか？」と出たら「表示」または「ダウンロード」を選んでください。</div>
+        <div style="font-size:12px;color:#666;line-height:1.6;margin-bottom:12px">下のボタンでPDFを開き、開いた画面の共有ボタン（□に↑）からLINE・プリント・"ファイル"に保存を選んでください。<br><b>LINEに送るときは、共有画面の上の「オプション」で「PDF」を選んでください</b>（「自動」のままだと、PDFと一緒に使えないリンク（blob:…）も送られます）。<br>「ダウンロードしますか？」と出たら「表示」または「ダウンロード」を選んでください。</div>
         <a id="pdf-open-link" href="${_pdfOpenUrl}" download="${escapeHtmlMain(name)}" target="_blank" rel="noopener" onclick="setTimeout(closePdfOpenSheet,800)" style="display:block;text-align:center;padding:14px;font-size:15px;font-weight:700;border-radius:10px;background:#1a1a1a;color:#fff;text-decoration:none">📄 PDFを開く</a>
-        <button type="button" onclick="sharePdfOpenFile()" style="width:100%;margin-top:8px;padding:12px;font-size:14px;font-weight:700;border:1.5px solid #06c755;border-radius:10px;background:#fff;color:#06a046;cursor:pointer;font-family:inherit">📤 共有（試し：リンクなしでLINEに送れるか）</button>
         <button type="button" onclick="closePdfOpenSheet()" style="width:100%;margin-top:8px;padding:11px;font-size:14px;border:1.5px solid #ccc;border-radius:10px;background:#fff;cursor:pointer;font-family:inherit">閉じる</button>
       </div>`;
   } catch (e) {
