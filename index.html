@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-15a">
+<meta name="app-build" content="2026-12-15b">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -6857,6 +6857,19 @@ async function makePdfBlobFromHtml(html) {
   }
 }
 let _pdfOpenUrl = null;
+let _pdfOpenFile = null;
+// 試し（12/15）：PDFのファイルだけを共有する（リンクが付かない）。PDFを軽くしたのでLINEが出るか確認する
+async function sharePdfOpenFile() {
+  if (!_pdfOpenFile) return;
+  if (!navigator.share) { showToast('この端末では共有できません'); return; }
+  try {
+    await navigator.share({ files: [_pdfOpenFile] });
+    closePdfOpenSheet();
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+    console.error(e); showToast('共有できませんでした。「📄 PDFを開く」から送ってください');
+  }
+}
 async function openHtmlAsPdf(html, fileName, btn) {
   if (!window.html2canvas || !window.jspdf || !window.jspdf.jsPDF) { showToast('この端末ではPDFを作れませんでした'); return; }
   const label = btn ? btn.textContent : '';
@@ -6866,6 +6879,7 @@ async function openHtmlAsPdf(html, fileName, btn) {
     if (_pdfOpenUrl) { try { URL.revokeObjectURL(_pdfOpenUrl); } catch (e) {} }
     _pdfOpenUrl = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
     const name = String(fileName).replace(/[\\/:*?"<>|]/g, '_') + '.pdf';
+    _pdfOpenFile = new File([blob], name, { type: 'application/pdf' });
     // 作るのに時間がかかると、そのままでは開けない（iPhoneの制限）ので、「開く」ボタンをもう一度押してもらう
     let sh = document.getElementById('pdf-open-sheet');
     if (!sh) { sh = document.createElement('div'); sh.id = 'pdf-open-sheet'; document.body.appendChild(sh); }
@@ -6874,6 +6888,7 @@ async function openHtmlAsPdf(html, fileName, btn) {
         <div style="font-size:15px;font-weight:700;margin-bottom:4px">PDFができました</div>
         <div style="font-size:12px;color:#666;line-height:1.6;margin-bottom:12px">下のボタンでPDFを開き、開いた画面の共有ボタン（□に↑）からLINE・プリント・"ファイル"に保存を選んでください。<br>「ダウンロードしますか？」と出たら「表示」または「ダウンロード」を選んでください。</div>
         <a id="pdf-open-link" href="${_pdfOpenUrl}" download="${escapeHtmlMain(name)}" target="_blank" rel="noopener" onclick="setTimeout(closePdfOpenSheet,800)" style="display:block;text-align:center;padding:14px;font-size:15px;font-weight:700;border-radius:10px;background:#1a1a1a;color:#fff;text-decoration:none">📄 PDFを開く</a>
+        <button type="button" onclick="sharePdfOpenFile()" style="width:100%;margin-top:8px;padding:12px;font-size:14px;font-weight:700;border:1.5px solid #06c755;border-radius:10px;background:#fff;color:#06a046;cursor:pointer;font-family:inherit">📤 共有（試し：リンクなしでLINEに送れるか）</button>
         <button type="button" onclick="closePdfOpenSheet()" style="width:100%;margin-top:8px;padding:11px;font-size:14px;border:1.5px solid #ccc;border-radius:10px;background:#fff;cursor:pointer;font-family:inherit">閉じる</button>
       </div>`;
   } catch (e) {
