@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-22c">
+<meta name="app-build" content="2026-12-22d">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -2901,6 +2901,8 @@ textarea { resize: none; height: 72px; line-height: 1.5; }
         </button>
         <!-- パソコン（Mac Safari等）では共有シートに「印刷」が無いため、印刷専用ボタンを出す（スマホでは非表示） -->
         <button class="ds-pc-print-btn" onclick="printDeliverySlipFromPreview()" aria-label="印刷" title="印刷" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg></button>
+        <!-- 要望（12/22）：LINE・メールに貼る文字のリスト（型番 数量 単価）をボタン1つでコピー -->
+        <button onclick="copyDeliverySlipList(_dsPreviewSlipId)" aria-label="リストをコピー" title="リストをコピー（LINE・メール用）" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)"><svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="16" y2="15"/></svg></button>
         <!-- 要望（12/11）：アプリから直接共有するとLINEが出ない → PDFを作ってiPhoneのPDF画面で開き、そこから共有（LINE・印刷・保存）する。
              元の共有ボタン・画像で共有・freee用CSVは使わないので外した -->
         <button onclick="openDeliverySlipPdf()" aria-label="共有（PDFを開く）" title="共有（PDFを開く）" style="background:none;border:none;padding:8px;margin:-8px;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--text)">
@@ -7082,6 +7084,50 @@ function consignAfterNoteHtml(it) {
 // 「その納品書で委託として渡した」という記録自体はここでは変わらないため、statusは
 // 問わずslipIdの一致だけで拾う（＝発行済み納品書の印刷内容は、後から委託リスト側で
 // どう処理されても変わらない、その時点のスナップショットとして扱う）。
+// ===== 要望（12/22）：納品書の内容を、LINE・メールに貼り付けられる文字のリストにしてコピーする =====
+// これまで手入力していた「12/15 ピュアクリエイト／型番  数量  単価」の形をボタン1つで作る。
+function deliverySlipListText(slipId) {
+  const data = buildDeliverySlipDataFromSlipId(slipId);
+  if (!data) return '';
+  const md = String(data.date || '').replace(/^\d{4}-0?(\d+)-0?(\d+)$/, '$1/$2');
+  const shortClient = String(data.client || '').replace(/株式会社|有限会社|合同会社|（株）|\(株\)|㈱/g, '').trim();
+  const lines = [`${md} ${shortClient}`];
+  (data.items || []).forEach(it => {
+    const model = it.model || it.name || '';
+    let line = `${model}  ${it.qty || 0}`;
+    if (it.isConsignNote) line += '  委託';
+    else if (Number(it.unitPrice)) line += `  ${Number(it.unitPrice)}`;
+    if (it.damageDetail) line += `（${it.damageDetail}）`;
+    lines.push(line);
+  });
+  return lines.join('\n');
+}
+async function copyTextToClipboard(text) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(text); return true; } } catch (e) {}
+  try {
+    const ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(ta);
+    ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy'); ta.remove(); return ok;
+  } catch (e) { return false; }
+}
+async function copyDeliverySlipList(slipId) {
+  const text = deliverySlipListText(slipId);
+  if (!text) { showToast('納品書が見つかりません'); return; }
+  const ok = await copyTextToClipboard(text);
+  let sh = document.getElementById('ds-list-sheet');
+  if (!sh) { sh = document.createElement('div'); sh.id = 'ds-list-sheet'; document.body.appendChild(sh); }
+  sh.style.cssText = 'position:fixed;inset:0;z-index:950;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+  sh.innerHTML = `<div style="width:100%;max-width:440px;max-height:90vh;display:flex;flex-direction:column;background:#fff;border-radius:14px;padding:16px;font-family:inherit">
+      <div style="font-size:15px;font-weight:700;margin-bottom:4px">${ok ? '✅ リストをコピーしました' : 'リスト'}</div>
+      <div style="font-size:12px;color:#666;margin-bottom:10px">${ok ? 'LINEやメールに貼り付けて送ってください。送る前に直したいところがあれば、下で直して「もう一度コピー」を押してください。' : 'コピーできなかったので、下のボタンを押してください。'}</div>
+      <textarea id="ds-list-text" style="flex:1;min-height:220px;width:100%;box-sizing:border-box;padding:10px;font-size:14px;line-height:1.6;border:1.5px solid #ddd;border-radius:8px;font-family:inherit;resize:vertical">${escapeHtmlMain(text)}</textarea>
+      <div style="display:flex;gap:8px;margin-top:10px">
+        <button type="button" onclick="(async()=>{const ok=await copyTextToClipboard(document.getElementById('ds-list-text').value);showToast(ok?'コピーしました':'コピーできませんでした');})()" style="flex:1;padding:12px;font-size:14px;font-weight:700;border:none;border-radius:10px;background:#06c755;color:#fff;cursor:pointer;font-family:inherit">📋 もう一度コピー</button>
+        <button type="button" onclick="document.getElementById('ds-list-sheet').remove()" style="flex:1;padding:12px;font-size:14px;border:1.5px solid #ccc;border-radius:10px;background:#fff;cursor:pointer;font-family:inherit">閉じる</button>
+      </div></div>`;
+  sh.onclick = e => { if (e.target === sh) sh.remove(); };
+}
 function buildDeliverySlipDataFromSlipId(slipId) {
   const outMoves = (stockMoves || []).filter(m => m.slipId === slipId && m.type === 'out');
   const consignMoves = mergeConsignSplits((stockMoves || []).filter(m => m.slipId === slipId && m.type === 'consign'));
@@ -8374,7 +8420,7 @@ function renderWhDelivSidePanel(slip) {
       <div style="font-size:12px;color:var(--text-sub);margin-top:2px">${fmtDateJP(slip.date)}${slip.subject ? '／' + escapeHtmlMain(slip.subject) : ''}${slip.slipNo ? '／No.' + escapeHtmlMain(slip.slipNo) : ''}</div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px">
         <div class="tab-switch" style="margin:0;flex:0 0 200px">${modeBtn('preview', '📄 プレビュー')}${modeBtn('items', bbOn ? '📋 明細・相場' : '📋 明細')}</div>
-        <button type="button" onclick="showDeliverySlipPreview('${slip.slipId}')" style="padding:7px 12px;font-size:12px;font-weight:700;border:1.5px solid var(--border);border-radius:8px;background:var(--white);color:var(--text);cursor:pointer;white-space:nowrap">🔍 印刷・編集・取消</button>
+        <span style="display:flex;gap:6px"><button type="button" onclick="copyDeliverySlipList('${slip.slipId}')" title="LINE・メールに貼り付けられる文字のリストをコピーします" style="padding:7px 12px;font-size:12px;font-weight:700;border:1.5px solid #06c755;border-radius:8px;background:var(--white);color:#06a046;cursor:pointer;white-space:nowrap">📋 リストをコピー</button><button type="button" onclick="showDeliverySlipPreview('${slip.slipId}')" style="padding:7px 12px;font-size:12px;font-weight:700;border:1.5px solid var(--border);border-radius:8px;background:var(--white);color:var(--text);cursor:pointer;white-space:nowrap">🔍 印刷・編集・取消</button></span>
       </div>
     </div>
     <div style="padding:12px 16px 16px">
