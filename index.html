@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-22b">
+<meta name="app-build" content="2026-12-22c">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -6263,7 +6263,23 @@ function findMergeTargetSlipId(client, date, subject) {
 // （_editingSlipIdが設定されている場合は、既存の納品書を一度取り消してから新しい内容で作り直す＝実質的な「編集」）
 // 明示的に「編集する」から呼ばれたのではない通常の発行時、同じ日付・取引先・件名の納品書が
 // すでにあれば、そのslipIdに今回の明細を追記する（都度バラバラの納品書になるのを防ぐ）。
+// 不具合対応（12/22）：「保存」を2回押す（ダブルタップ・2つある保存ボタンを続けて押す・通信が遅くて押し直す）と、
+// 1回目の保存がまだ終わっていないうちに2回目が動き、1回目で作られた納品書に同じ明細をもう一度「まとめて」しまい、
+// 明細が二重になる（在庫も二重に減る）ことがあった。保存中は次の保存を受け付けず、ボタンも押せないようにする。
+let _whDelivSubmitting = false;
 async function submitWhDeliverySlip() {
+  if (_whDelivSubmitting) { showToast('保存しています。少しお待ちください'); return; }
+  _whDelivSubmitting = true;
+  const btns = [document.getElementById('wh-deliv-submit-btn'), ...document.querySelectorAll('.wh-deliv-submit-alt')].filter(Boolean);
+  btns.forEach(b => { b.disabled = true; b.style.opacity = '0.6'; b.textContent = '保存しています…'; });
+  try { await submitWhDeliverySlipInner(); }
+  finally {
+    _whDelivSubmitting = false;
+    btns.forEach(b => { b.disabled = false; b.style.opacity = ''; });
+    updateWhDelivSubmitButtonLabel();
+  }
+}
+async function submitWhDeliverySlipInner() {
   const client = document.getElementById('wh-deliv-client').value.trim();
   const date = document.getElementById('wh-deliv-date').value;
   const subject = (document.getElementById('wh-deliv-subject')?.value || '').trim();
