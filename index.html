@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="KANETAKA">
 <!-- アプリ本体の版（更新ボタンで「新しい版が出ているか」を確認するために使う。GitHubにアップロードするたびに値を変える） -->
-<meta name="app-build" content="2026-12-15c">
+<meta name="app-build" content="2026-12-22a">
 <script>
 // 要望「ホーム画面に追加したiPhoneで、画面下のメニュー（出張・設定、商品登録・買取価格など）の
 // 両端が画面の角の丸みで見切れる」への対応。ホーム画面から開いたiPhone/iPadの場合だけ目印の
@@ -30092,6 +30092,30 @@ async function rtBulkDone() {
   } catch (e) { showToast(`途中で失敗しました（${n}件は完了済み）`); }
   rtRender(); rtRenderBanner();
 }
+// 要望（12/22）：「返品のところは、これから返品で届く商品が分かる方がいい」
+// 「すべて」のときは「これから届く」と「届いた・対応が残っている」に分ける。
+// 返金も済んで、行き先だけ決まっていないものは返品在庫で管理するので、ここには出さない（件数だけ案内）。
+function rtOnlyStockLeft(r) {
+  if (rtIsClaim(r) || !rtArrived(r) || !rtInStock(r)) return false;
+  if (r.kind === 'return' && !r.refundDate) return false;
+  if (r.refundPending || r.amzStatus === 'PendingApproval') return false;
+  return true;
+}
+function rtReturnsGroupedHtml(openAll) {
+  const d = r => String(r.receivedDate || '');
+  const incoming = openAll.filter(r => !rtIsClaim(r) && !rtArrived(r)).sort((a, b) => d(a).localeCompare(d(b)));
+  const stockOnly = openAll.filter(r => !incoming.includes(r) && rtOnlyStockLeft(r));
+  const todo = rtSortList(openAll.filter(r => !incoming.includes(r) && !stockOnly.includes(r)));
+  const h = (t, n, sub) => `<div style="display:flex;align-items:baseline;gap:8px;margin:14px 0 8px;font-size:13.5px;font-weight:800">${t}<span style="font-weight:700;color:#888">${n}件</span>${sub ? `<span style="font-size:11.5px;font-weight:400;color:#888">${sub}</span>` : ''}</div>`;
+  if (!openAll.length) return `<div class="az-empty">対応中の返品はありません</div>`;
+  return `${h('🚚 これから届く（返送待ち）', incoming.length, '受付が古い順')}
+    ${incoming.length ? incoming.map(rtReturnCard).join('') : `<div class="az-empty">これから届く返品はありません</div>`}
+    ${h('📦 届いた・対応が残っている', todo.length, '返金がまだ・代表に確認中など')}
+    ${todo.length ? todo.map(rtReturnCard).join('') : `<div class="az-empty">対応が残っている返品はありません</div>`}
+    ${stockOnly.length ? `<div class="rt-row" style="margin:10px 0 4px;padding:8px 10px;background:#f4f4f4;border-radius:8px;justify-content:space-between">
+      <span style="font-size:12.5px;color:#555">返金まで済んで、行き先だけ決まっていない返品が <b>${stockOnly.length}件</b> あります（返品在庫で管理しています）</span>
+      <button class="az-btn small" onclick="rtSetView('stock')">返品在庫を見る</button></div>` : ''}`;
+}
 function rtReturnsHtml(all) {
   const openAll = all.filter(r => r.status !== 'done');
   const f = RT.filter || 'all';
@@ -30113,7 +30137,7 @@ function rtReturnsHtml(all) {
           <span style="font-size:12.5px;color:#8a5a00">返金済みで、受付から${RT_BULK_DAYS}日以上たった返品が <b>${rtBulkTargets().length}件</b> あります。もう終わっている場合はまとめて完了にできます。</span>
           <button class="az-btn small" onclick="rtBulkDone()">まとめて完了にする</button></div>` : ''}
         ${tools}
-        ${open.length ? open.map(rtReturnCard).join('') : `<div class="az-empty">${f === 'all' ? '対応中の返品はありません' : 'この条件の返品はありません'}</div>`}
+        ${f === 'all' ? rtReturnsGroupedHtml(openAll) : open.length ? open.map(rtReturnCard).join('') : `<div class="az-empty">この条件の返品はありません</div>`}
         ${done.length && f !== 'caution' ? `<button class="az-btn small" style="width:100%;margin-top:4px" onclick="RT.showDone=!RT.showDone;rtRender()">${RT.showDone ? '▲ 完了したものを閉じる' : `▼ 完了したもの（${done.length}件）`}</button>${RT.showDone ? '<div style="margin-top:10px">' + done.map(rtReturnCard).join('') + '</div>' : ''}` : ''}
       </div>
     </div>
